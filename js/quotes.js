@@ -1075,20 +1075,24 @@ function renderQuoteView(el) {
 
     ${q.showCompanyHeader !== false ? companyHeaderHtml() : ""}
 
-    <div class="card">
-      <div class="grid cols-2" style="margin-bottom:6px">
+    <div class="card quote-info-card">
+      <div class="grid cols-2">
         <div>
           <h3 class="mt-0">${svgIcon("users", 22)} بيانات العميل <span class="text-muted no-print" style="font-size:11px;font-weight:400">(قابلة للتعديل)</span></h3>
+          <div class="kv-2col">
           <div class="kv-row"><span class="k">الاسم</span><input class="kv-input" id="vc_name" value="${q.client.name}"></div>
           <div class="kv-row"><span class="k">الجوال</span><input class="kv-input" id="vc_phone" value="${q.client.phone || ""}"></div>
           <div class="kv-row"><span class="k">البريد</span><input class="kv-input" id="vc_email" value="${q.client.email || ""}"></div>
           <div class="kv-row"><span class="k">الرقم الضريبي للعميل</span><input class="kv-input" id="vc_tax" value="${q.client.taxNumber || ""}"></div>
+          </div>
         </div>
         <div>
           <h3 class="mt-0">${svgIcon("folder", 22)} بيانات المشروع</h3>
+          <div class="kv-2col">
           <div class="kv-row"><span class="k">اسم المشروع</span><span class="v">${q.projectName}</span></div>
           <div class="kv-row"><span class="k">تاريخ العرض</span><span class="v">${fmtDate(q.date)}</span></div>
           <div class="kv-row"><span class="k">الموقع</span><span class="v">${locationDisplay(q.location)}</span></div>
+          </div>
         </div>
       </div>
     </div>

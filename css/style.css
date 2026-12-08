@@ -840,3 +840,19 @@ table.data-table tr:hover td { background: #fafcff; }
   50% { background: color-mix(in srgb, var(--primary) 8%, transparent); }
 }
 .data-table tr.row-focus > td { animation: rowFocusPulse 1.2s ease-in-out 3; }
+
+/* عرض السعر: بيانات الشركة والعميل والمشروع بحجم مصغّر وارتفاع أقل */
+.quote-header-card { padding: 10px 16px; gap: 12px; margin-bottom: 10px; }
+.quote-header-card .quote-logo-box { width: 52px; height: 52px; border-radius: 8px; }
+.quote-header-card h2 { font-size: 15px; margin: 0 0 2px; }
+.quote-header-card h2 .tax-inline { font-size: 11.5px; }
+.quote-header-card .cline { font-size: 11.5px; line-height: 1.5; }
+.quote-info-card { padding: 10px 16px; margin-bottom: 12px; }
+.quote-info-card .grid { gap: 8px 28px; }
+.quote-info-card h3 { font-size: 13.5px; margin: 0 0 4px; gap: 6px; }
+.quote-info-card h3 svg, .quote-info-card h3 svg.ico { width: 16px; height: 16px; }
+.kv-2col { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+.quote-info-card .kv-row { padding: 3px 0; font-size: 12px; align-items: center; }
+.quote-info-card .kv-row .k, .quote-info-card .kv-row .v { font-size: 12px; }
+.quote-info-card .kv-row .kv-input { font-size: 12px; padding: 1px 5px; margin-inline-start: 6px; }
+@media (max-width: 700px) { .kv-2col { grid-template-columns: 1fr; } }
