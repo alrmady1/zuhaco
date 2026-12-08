@@ -856,3 +856,8 @@ table.data-table tr:hover td { background: #fafcff; }
 .quote-info-card .kv-row .k, .quote-info-card .kv-row .v { font-size: 12px; }
 .quote-info-card .kv-row .kv-input { font-size: 12px; padding: 1px 5px; margin-inline-start: 6px; }
 @media (max-width: 700px) { .kv-2col { grid-template-columns: 1fr; } }
+
+/* شعار LAND CODE في الجهة اليسرى لبطاقة بيانات الشركة */
+.quote-landcode-logo { height: 60px; width: auto; margin-inline-start: auto; flex-shrink: 0; object-fit: contain; }
+@media screen { :root[data-theme="dark"] .quote-landcode-logo { filter: invert(1); } }
+@media (max-width: 560px) { .quote-landcode-logo { height: 44px; } }

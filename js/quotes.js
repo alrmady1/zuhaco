@@ -1048,6 +1048,7 @@ function companyHeaderHtml() {
         ${c.crNumber ? `<div class="cline">س.ت: ${c.crNumber}</div>` : ""}
         ${contactUser ? `<div class="cline">المسؤول: ${contactUser.name}</div>` : ""}
       </div>
+      <img class="quote-landcode-logo" src="landcode-logo.svg" alt="LAND CODE">
     </div>
   `;
 }
