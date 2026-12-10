@@ -808,6 +808,7 @@ function openCreateAgreementModal(c, project, onSaved) {
 function openBoqPickerModal(c, project, ag, onSaved) {
   const quote = project.approvedQuoteId ? dbGet("quotes", []).find(q => q.id === project.approvedQuoteId) : null;
   if (!quote) { toast("لا يوجد جدول كميات معتمد لهذا المشروع — اربط عرض سعر معتمد من صفحة المشروع، أو أضف بنداً يدوياً"); return; }
+  if (isSpecsQuote(quote)) { toast("عرض السعر المعتمد أعمال مقطوعية بمواصفات عامة (بلا جدول كميات) — أضف بنود المقاول يدوياً"); return; }
 
   const assigned = {};
   dbGet("contractorAgreements", []).filter(a => a.projectId === project.id && a.id !== ag.id).forEach(a => {

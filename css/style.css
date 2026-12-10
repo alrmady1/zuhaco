@@ -861,3 +861,19 @@ table.data-table tr:hover td { background: #fafcff; }
 .quote-landcode-logo { height: 60px; width: auto; margin-inline-start: auto; flex-shrink: 0; object-fit: contain; }
 @media screen { :root[data-theme="dark"] .quote-landcode-logo { filter: invert(1); } }
 @media (max-width: 560px) { .quote-landcode-logo { height: 44px; } }
+
+/* عرض السعر بنظام المقطوعية: محرر المواصفات وجدولها */
+.spec-group { margin-bottom: 14px; }
+.spec-group .flex { margin-bottom: 6px; align-items: center; }
+.spec-group textarea { width: 100%; min-height: 110px; line-height: 1.9; }
+.quote-specs { margin-bottom: 14px; }
+.quote-specs .print-cat-table { font-size: 13px; background: #fff; color: #111; }
+.quote-specs .print-cat-table .pc-num { width: 46px; }
+.quote-specs-note { font-size: 12.5px; font-weight: 700; margin: 0; }
+@media print {
+  .quote-specs .print-cat-table { break-inside: auto; page-break-inside: auto; font-size: 11.5px; }
+  .quote-specs tr { break-inside: avoid; page-break-inside: avoid; }
+}
+.spec-group input, .spec-group textarea { border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; font-family: inherit; font-size: 13.5px; background: var(--surface); color: inherit; }
+.spec-group textarea { resize: vertical; }
+.spec-group input:focus, .spec-group textarea:focus { border-color: var(--primary); outline: none; }

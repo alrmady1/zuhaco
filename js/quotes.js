@@ -80,8 +80,16 @@ function supplyInstallLabel(it) {
   return "";
 }
 
-// مجموع البنود كما أُدخلت (قبل أي معالجة للضريبة)
+/* ---------- عرض مقطوعية بمواصفات عامة (بدل البنود التفصيلية) ---------- */
+// q.pricingMode = "specs" ← q.specs: [{title, text}] (كل سطر في text مواصفة) + q.lumpAmount مبلغ المقطوعية
+const QUOTE_SPEC_PRESETS = ["نطاق الأعمال", "البلاط والأرضيات", "المواد المستخدمة", "الدهانات", "السباكة", "الكهرباء"];
+function isSpecsQuote(q) { return !!q && q.pricingMode === "specs"; }
+function specLines(text) { return String(text || "").split("\n").map(s => s.trim()).filter(Boolean); }
+function quoteSpecGroups(q) { return (q.specs || []).filter(g => specLines(g.text).length); }
+
+// مجموع البنود كما أُدخلت (قبل أي معالجة للضريبة) — أو مبلغ المقطوعية
 function quoteItemsSum(q) {
+  if (isSpecsQuote(q)) return Number(q.lumpAmount) || 0;
   return q.categories.reduce((s, c) => s + c.items.reduce((si, it) => si + itemTotal(it), 0), 0);
 }
 
@@ -133,7 +141,7 @@ function quoteTotalsCoreHtml(q, numId) {
   }
   const rows = [];
   if (hasDisc) {
-    rows.push(`<div class="row"><span>مجموع البنود قبل الخصم</span><strong>${fmtMoney(a.sum)}</strong></div>`);
+    rows.push(`<div class="row"><span>${isSpecsQuote(q) ? "قيمة الأعمال المقطوعية قبل الخصم" : "مجموع البنود قبل الخصم"}</span><strong>${fmtMoney(a.sum)}</strong></div>`);
     rows.push(`<div class="row"><span>الخصم${a.discountType === "percent" ? " (" + Number(a.discountPct.toFixed(2)) + "%)" : " (مبلغ مقطوع)"}</span><strong style="color:var(--danger)">- ${fmtMoney(a.discount)}</strong></div>`);
   }
   let finalLabel = "الإجمالي بعد الخصم";
@@ -178,6 +186,7 @@ function toggleQuoteProfit(btn) {
 }
 
 function quoteProfitHtml(q) {
+  if (isSpecsQuote(q)) return ""; // المقطوعية بلا تكلفة مسجلة
   const p = quoteProfitInfo(q);
   const neg = p.profit < 0;
   return `<div class="quote-profit-box no-print">
@@ -528,6 +537,7 @@ function renderQuoteBuilder(el) {
         <input type="checkbox" id="f_showHeader" ${q.showCompanyHeader !== false ? "checked" : ""}>
         إظهار بيانات المؤسسة والشعار في ترويسة عرض السعر النهائي
       </label>
+      <div style="${isSpecsQuote(q) ? "display:none" : ""}">
       <label class="chk" style="font-weight:700;margin-top:8px">
         <input type="checkbox" id="f_hideQty" ${q.hideQty ? "checked" : ""}>
         إخفاء عمود الكمية عند طباعة العرض النهائي (إظهار البند فقط)
@@ -544,8 +554,18 @@ function renderQuoteBuilder(el) {
         <input type="checkbox" id="f_hideCatTotal" ${q.hideCatTotal ? "checked" : ""}>
         إخفاء صف إجمالي البنود (المجموع) أسفل كل تصنيف عند طباعة العرض النهائي
       </label>
+      </div>
     </div>
 
+    <div class="card">
+      <h3>${svgIcon("dollar", 22)} طريقة التسعير</h3>
+      <div class="pill-group">
+        <div class="pill ${isSpecsQuote(q) ? "" : "active"}" data-pmode="items">بنود تفصيلية (كميات وأسعار)</div>
+        <div class="pill ${isSpecsQuote(q) ? "active" : ""}" data-pmode="specs">أعمال مقطوعية (مواصفات عامة)</div>
+      </div>
+    </div>
+
+    ${isSpecsQuote(q) ? specsBuilderHtml(q) : `
     <div class="card">
       <h3>${svgIcon("layers", 22)} تصنيفات البنود</h3>
       <div class="pill-group" id="catPills">
@@ -556,7 +576,7 @@ function renderQuoteBuilder(el) {
 
     <div id="catBlocks">
       ${q.categories.map((qc, idx) => renderCatBlock(qc, catalog, idx, q.categories.length)).join("") || `<div class="card empty-state"><div class="ic">${svgIcon("box", 40)}</div>اختر تصنيفاً أعلاه للبدء بإضافة البنود</div>`}
-    </div>
+    </div>`}
 
     <div class="card">
       <h3>${svgIcon("dollar", 22)} الخصم على عرض السعر</h3>
@@ -761,7 +781,10 @@ function bindQuoteBuilderEvents(el) {
     };
   });
 
-  document.getElementById("addCatPill").onclick = () => {
+  bindSpecsBuilderEvents(el, q);
+
+  const addCatPill = document.getElementById("addCatPill");
+  if (addCatPill) addCatPill.onclick = () => {
     openNewCategoryModal((name) => {
       const newCat = { id: uid("cat"), name, items: [] };
       const cats = dbGet("priceCatalog", []);
@@ -986,7 +1009,14 @@ function bindQuoteBuilderEvents(el) {
   document.getElementById("saveQuoteBtn").onclick = () => {
     if (!q.client) { toast("يرجى اختيار العميل"); return; }
     if (!q.projectName.trim()) { toast("يرجى إدخال اسم المشروع"); return; }
-    if (!q.categories.length || q.categories.every(c => !c.items.length)) { toast("يرجى إضافة بند واحد على الأقل"); return; }
+    const hasItems = q.categories.some(c => c.items.length);
+    if (isSpecsQuote(q)) {
+      if (!quoteSpecGroups(q).length) { toast("يرجى كتابة مواصفة واحدة على الأقل"); return; }
+      if (!(Number(q.lumpAmount) > 0)) { toast("يرجى إدخال مبلغ المقطوعية"); return; }
+      if (hasItems && !confirm("سيُحفظ العرض كأعمال مقطوعية وتُحذف البنود التفصيلية المضافة إليه. هل تريد المتابعة؟")) return;
+      q.specs = quoteSpecGroups(q);
+      q.categories = [];
+    } else if (!hasItems) { toast("يرجى إضافة بند واحد على الأقل"); return; }
 
     const quotes = dbGet("quotes", []);
 
@@ -1016,6 +1046,86 @@ function bindQuoteBuilderEvents(el) {
     QUOTES_VIEW = "list";
     router();
   };
+}
+
+function specsBuilderHtml(q) {
+  const groups = q.specs || [];
+  return `
+    <div class="card">
+      <h3>${svgIcon("layers", 22)} المواصفات العامة للأعمال</h3>
+      <div class="hint" style="margin-bottom:10px">اكتب كل مواصفة في سطر مستقل (مثال: بلاط بورسلان 60×120)، وتظهر في العرض كأسطر مرقمة.</div>
+      ${groups.map((g, i) => `
+        <div class="spec-group">
+          <div class="flex gap">
+            <input data-spectitle="${i}" value="${escHtml(g.title || "")}" placeholder="عنوان القسم (مثال: البلاط والأرضيات)" style="flex:1;font-weight:700">
+            <button type="button" class="btn sm" data-specup="${i}" title="تحريك للأعلى" ${i === 0 ? "disabled" : ""}>↑</button>
+            <button type="button" class="btn sm" data-specdown="${i}" title="تحريك للأسفل" ${i === groups.length - 1 ? "disabled" : ""}>↓</button>
+            <button type="button" class="btn-icon danger" data-specdel="${i}" title="حذف القسم">${ICON_DELETE}</button>
+          </div>
+          <textarea data-spectext="${i}" rows="5" placeholder="كل سطر مواصفة مستقلة">${escHtml(g.text || "")}</textarea>
+        </div>`).join("")}
+      <div class="pill-group">
+        ${QUOTE_SPEC_PRESETS.filter(n => !groups.some(g => g.title === n)).map(n => `<div class="pill" data-specadd="${n}">+ ${n}</div>`).join("")}
+        <div class="pill" data-specadd="" style="border-style:dashed">+ قسم آخر</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="field" style="max-width:320px;margin:0"><label>مبلغ الأعمال المقطوعية (ر.س)</label>
+        <input type="number" min="0" step="0.01" id="f_lumpAmount" value="${q.lumpAmount || ""}" placeholder="0">
+      </div>
+      <div class="hint">مبلغ واحد لكامل الأعمال المذكورة أعلاه — تُطبَّق عليه خيارات الخصم والضريبة.</div>
+    </div>`;
+}
+
+function bindSpecsBuilderEvents(el, q) {
+  el.querySelectorAll("[data-pmode]").forEach(p => p.onclick = () => {
+    q.pricingMode = p.dataset.pmode;
+    if (isSpecsQuote(q) && !(q.specs && q.specs.length)) q.specs = [{ title: QUOTE_SPEC_PRESETS[0], text: "" }];
+    renderQuoteBuilder(el);
+  });
+  el.querySelectorAll("[data-spectitle]").forEach(i => i.oninput = () => { q.specs[i.dataset.spectitle].title = i.value; });
+  el.querySelectorAll("[data-spectext]").forEach(t => t.oninput = () => { q.specs[t.dataset.spectext].text = t.value; });
+  el.querySelectorAll("[data-specadd]").forEach(p => p.onclick = () => {
+    q.specs = q.specs || [];
+    q.specs.push({ title: p.dataset.specadd, text: "" });
+    renderQuoteBuilder(el);
+    const areas = el.querySelectorAll("[data-spectext]");
+    if (areas.length) areas[areas.length - 1].focus();
+  });
+  const moveSpec = (from, to) => {
+    const [g] = q.specs.splice(from, 1);
+    q.specs.splice(to, 0, g);
+    renderQuoteBuilder(el);
+  };
+  el.querySelectorAll("[data-specup]").forEach(b => b.onclick = () => moveSpec(Number(b.dataset.specup), Number(b.dataset.specup) - 1));
+  el.querySelectorAll("[data-specdown]").forEach(b => b.onclick = () => moveSpec(Number(b.dataset.specdown), Number(b.dataset.specdown) + 1));
+  el.querySelectorAll("[data-specdel]").forEach(b => b.onclick = () => {
+    const g = q.specs[b.dataset.specdel];
+    if (specLines(g.text).length && !confirm("حذف هذا القسم ومواصفاته؟")) return;
+    q.specs.splice(Number(b.dataset.specdel), 1);
+    renderQuoteBuilder(el);
+  });
+  const amount = document.getElementById("f_lumpAmount");
+  if (amount) amount.oninput = () => {
+    q.lumpAmount = Math.max(0, Number(amount.value) || 0);
+    const wrap = document.getElementById("grandTotalWrap");
+    if (wrap) wrap.innerHTML = quoteTotalsHtml(q, "grandTotal");
+  };
+}
+
+/* جدول المواصفات في صفحة العرض النهائي (على الشاشة وفي الطباعة) */
+function quoteSpecsViewHtml(q) {
+  return `<div class="quote-specs">${quoteSpecGroups(q).map((g, gi) => `
+    <table class="print-cat-table">
+      <thead>
+        <tr class="print-cat-title-row"><th colspan="2">${toArabicNum(gi + 1)}. ${escHtml(g.title || "المواصفات العامة")}</th></tr>
+      </thead>
+      <tbody>
+        ${specLines(g.text).map((line, i) => `<tr><td class="pc-num">${toArabicNum(i + 1)}</td><td class="pc-desc">${escHtml(line)}</td></tr>`).join("")}
+      </tbody>
+    </table>`).join("")}
+    <p class="quote-specs-note">الأعمال المذكورة أعلاه بنظام المقطوعية.</p>
+  </div>`;
 }
 
 function updateRowAndTotals(el, catId, idx) {
@@ -1064,7 +1174,7 @@ function renderQuoteView(el) {
   el.innerHTML = `
     <div class="breadcrumb no-print"><a id="bcQuotes">عروض الأسعار</a>${svgIcon("chevron-left")}<span>عرض سعر رقم ${q.number}</span></div>
     <div class="section-title-row no-print">
-      <div><h2>عرض سعر رقم ${q.number}</h2><p>${fmtDate(q.date)} — يمكنك تعديل الكميات والأسعار وإضافة بنود مباشرة قبل الطباعة</p></div>
+      <div><h2>عرض سعر رقم ${q.number}</h2><p>${fmtDate(q.date)} — ${isSpecsQuote(q) ? "أعمال مقطوعية بمواصفات عامة — للتعديل اضغط «تعديل العرض»" : "يمكنك تعديل الكميات والأسعار وإضافة بنود مباشرة قبل الطباعة"}</p></div>
       <div class="flex gap">
         <button class="btn" id="backList2">رجوع</button>
         ${hasPermission((getCurrentUser() || {}).role, "quotes_add") ? `<button class="btn" id="editQuoteBtn">${ICON_EDIT} تعديل العرض</button>` : ""}
@@ -1098,6 +1208,7 @@ function renderQuoteView(el) {
       </div>
     </div>
 
+    ${isSpecsQuote(q) ? quoteSpecsViewHtml(q) : `
     <div class="pill-group no-print" style="margin-bottom:14px">
       ${missingCats.map(c => `<div class="pill" data-vaddcat="${c.id}">+ ${c.name}</div>`).join("")}
       <div class="pill" id="vAddCatPill" style="border-style:dashed">+ تصنيف جديد</div>
@@ -1107,7 +1218,7 @@ function renderQuoteView(el) {
       ${q.categories.length ? renderViewItemsTable(q) : `<div class="card empty-state"><div class="ic">${svgIcon("box", 40)}</div>لا توجد بنود بعد — أضف تصنيفاً من الأعلى</div>`}
     </div>
 
-    <div class="print-only">${buildQuotePrintTables(q)}</div>
+    <div class="print-only">${buildQuotePrintTables(q)}</div>`}
 
     <div id="vGrandTotalWrap">${quoteTotalsHtml(q, "vGrandTotal")}</div>
 
@@ -1574,10 +1685,13 @@ function buildQuoteXlsx(q) {
   text(r, 0, XS.bold, "المشروع: " + (q.projectName || "")); merge(r, 0, 2);
   text(r, 3, XS.bold, "الموقع: " + (q.location || "")); merge(r, 3, 5);
   r++;
-  text(r, 6, XS.bold, "أعمدة داخلية (التكلفة والربح) — احذفها قبل إرسال الملف للعميل"); merge(r, 6, 9);
-  r++;
-  ["#", "البند", "الوحدة", "الكمية", "سعر الوحدة", "الإجمالي"].forEach((h, i) => text(r, i, XS.head, h));
-  ["تكلفة الوحدة", "نسبة الربح %", "إجمالي التكلفة", "الربح"].forEach((h, i) => text(r, 6 + i, XS.headInt, h));
+  const specs = isSpecsQuote(q);
+  if (!specs) {
+    text(r, 6, XS.bold, "أعمدة داخلية (التكلفة والربح) — احذفها قبل إرسال الملف للعميل"); merge(r, 6, 9);
+    r++;
+    ["#", "البند", "الوحدة", "الكمية", "سعر الوحدة", "الإجمالي"].forEach((h, i) => text(r, i, XS.head, h));
+    ["تكلفة الوحدة", "نسبة الربح %", "إجمالي التكلفة", "الربح"].forEach((h, i) => text(r, 6 + i, XS.headInt, h));
+  }
   r++;
 
   const subtotalRows = [], subtotalVals = [], costSubRows = [], profitSubRows = [];
@@ -1619,11 +1733,29 @@ function buildQuoteXlsx(q) {
     r++;
   });
 
+  if (specs) {
+    quoteSpecGroups(q).forEach((g, gi) => {
+      text(r, 0, XS.cat, (gi + 1) + " — " + (g.title || "المواصفات العامة")); merge(r, 0, 5); fillRow(r, 0, 5, XS.cat);
+      r++;
+      specLines(g.text).forEach((line, i) => {
+        text(r, 0, XS.text, (gi + 1) + "-" + (i + 1));
+        text(r, 1, XS.text, line); merge(r, 1, 5); fillRow(r, 1, 5, XS.text);
+        r++;
+      });
+    });
+    r++;
+    const amount = Number(q.lumpAmount) || 0;
+    text(r, 0, XS.label, "قيمة الأعمال المقطوعية"); merge(r, 0, 4);
+    num(r, 5, XS.inMoney, amount);
+    subtotalRows.push(r); subtotalVals.push(amount);
+    r++;
+  }
+
   r++;
   const sum = subtotalVals.reduce((a, b) => a + b, 0);
   const a = quoteAmounts(q);
   const sumRow = r;
-  text(r, 0, XS.totLabel, "مجموع البنود"); merge(r, 0, 4); fillRow(r, 0, 4, XS.totLabel);
+  text(r, 0, XS.totLabel, specs ? "الإجمالي (مقطوعية)" : "مجموع البنود"); merge(r, 0, 4); fillRow(r, 0, 4, XS.totLabel);
   fml(r, 5, XS.totMoney, subtotalRows.length ? subtotalRows.map(x => `F${x}`).join("+") : "0", sum);
   r++;
   let baseRow = sumRow, discRow = 0, includedVatRow = 0;
@@ -1668,6 +1800,7 @@ function buildQuoteXlsx(q) {
   }
 
   // ملخص داخلي في آخر الورقة: التكلفة والربح (الربح بدون ضريبة، والخصم يُنقص منه)
+  if (!specs) {
   r += 2;
   text(r, 0, XS.headInt, "ملخص التكلفة والربح (داخلي — بدون ضريبة)"); merge(r, 0, 5); fillRow(r, 0, 5, XS.headInt);
   r++;
@@ -1694,6 +1827,7 @@ function buildQuoteXlsx(q) {
   fml(r, 4, XS.pctCalc, `IF(F${costRow}>0,F${netProfitRow}/F${costRow}*100,0)`, totalCostVal > 0 ? netProfitVal / totalCostVal * 100 : 0);
   r += 2;
   text(r, 0, XS.label, "الخلايا الصفراء قابلة للتعديل (الكمية والسعر والتكلفة ونسب الربح والخصم والضريبة) وتتحدث الإجماليات والأرباح تلقائياً. للبنود المبنية على تكلفة: السعر = التكلفة × (1 + نسبة الربح)؛ ولبنود السعر الثابت أدخل التكلفة ليُحسب الربح."); merge(r, 0, 9);
+  }
 
   const lastRow = r;
   const sheetData = Object.keys(rows).map(Number).sort((x, y) => x - y)
