@@ -220,7 +220,7 @@ function openInvoiceIssueModal(opts) {
       <div class="field"><label>ملاحظات (اختياري)</label><input id="iv_notes"></div>
     </div>
     <div class="quote-vat-box" id="iv_preview" style="margin-bottom:12px"></div>
-    <div class="flex gap"><button class="btn primary" id="iv_save">إصدار الفاتورة</button><button class="btn" id="iv_cancel">إلغاء</button></div>
+    <div class="flex gap wrap"><button class="btn primary" id="iv_save">إصدار الفاتورة</button><button class="btn" id="iv_preview_btn">${svgIcon("file-text")} معاينة الفاتورة قبل الإصدار</button><button class="btn" id="iv_cancel">إلغاء</button></div>
   `;
   const ov = openModalShell(html, true);
   const $ = (s) => ov.querySelector(s);
@@ -310,19 +310,17 @@ function openInvoiceIssueModal(opts) {
   };
   applyProject(!!opts.projectId);
 
-  $("#iv_save").onclick = () => {
+  // يبني الفاتورة من النموذج (أو null مع رسالة إن كانت البيانات ناقصة)
+  const buildEntry = () => {
     const c = getCompanyProfile();
-    if (!isValidVatNumber(c.taxNumber)) { toast("أدخل الرقم الضريبي الصحيح للمؤسسة (15 رقماً) من الإعدادات أولاً"); return; }
-    if (!String(c.name || "").trim()) { toast("أدخل اسم المؤسسة من الإعدادات أولاً"); return; }
+    if (!isValidVatNumber(c.taxNumber)) { toast("أدخل الرقم الضريبي الصحيح للمؤسسة (15 رقماً) من الإعدادات أولاً"); return null; }
+    if (!String(c.name || "").trim()) { toast("أدخل اسم المؤسسة من الإعدادات أولاً"); return null; }
     const clientName = $("#iv_client").value.trim();
-    if (!clientName) { toast("يرجى إدخال اسم العميل"); return; }
+    if (!clientName) { toast("يرجى إدخال اسم العميل"); return null; }
     const buyerVat = $("#iv_vat").value.trim();
-    if (buyerVat && !isValidVatNumber(buyerVat)) { toast("الرقم الضريبي للعميل يجب أن يكون 15 رقماً يبدأ وينتهي بالرقم 3"); return; }
+    if (buyerVat && !isValidVatNumber(buyerVat)) { toast("الرقم الضريبي للعميل يجب أن يكون 15 رقماً يبدأ وينتهي بالرقم 3"); return null; }
     const a = compute();
-    if (a.base <= 0) { toast("يرجى إدخال مبلغ صحيح"); return; }
-    if (remainingBase !== null && scope() === "partial" && a.base > remainingBase + 0.01 &&
-        !confirm(`المبلغ (${fmtMoney(a.base)}) يتجاوز المتبقي من قيمة المشروع (${fmtMoney(remainingBase)}). هل تريد المتابعة؟`)) return;
-
+    if (a.base <= 0) { toast("يرجى إدخال مبلغ صحيح"); return null; }
     const date = $("#iv_date").value || todayISO();
     const now = new Date();
     const [y, m, d] = date.split("-").map(Number);
@@ -341,14 +339,52 @@ function openInvoiceIssueModal(opts) {
       issuedBy: (getCurrentUser() || {}).name || "",
     };
     entry.qr = zatcaTlvBase64({ sellerName: seller.name, vatNumber: seller.vatNumber, timestamp: issuedAt, total: a.total, vat: a.vat });
+    return entry;
+  };
+
+  const issue = (entry) => {
+    const a = { total: entry.amount, base: entry.amountBeforeTax };
+    if (remainingBase !== null && entry.scope === "partial" && a.base > remainingBase + 0.01 &&
+        !confirm(`المبلغ (${fmtMoney(a.base)}) يتجاوز المتبقي من قيمة المشروع (${fmtMoney(remainingBase)}). هل تريد المتابعة؟`)) return false;
+    // الرقم النهائي يُحجز لحظة الإصدار
+    entry.invoiceNumber = nextInvoiceNumber();
     const entries = dbGet("accProjects", []);
     entries.push(entry);
     dbSet("accProjects", entries);
-    logActivity(`تم إصدار فاتورة ضريبية "${invoiceNumber}" للعميل "${clientName}" بقيمة ${fmtMoney(a.total)}`);
+    logActivity(`تم إصدار فاتورة ضريبية "${entry.invoiceNumber}" للعميل "${entry.client}" بقيمة ${fmtMoney(a.total)}`);
     toast("تم إصدار الفاتورة الضريبية");
     closeModal();
     if (opts.onSaved) opts.onSaved(entry);
     openInvoiceView(entry.id);
+    return true;
+  };
+
+  $("#iv_save").onclick = () => {
+    const entry = buildEntry();
+    if (entry) issue(entry);
+  };
+
+  // معاينة الفاتورة كما ستُطبع دون حفظها — فوق النموذج حتى لا تضيع المدخلات
+  $("#iv_preview_btn").onclick = () => {
+    const entry = buildEntry();
+    if (!entry) return;
+    const layer = document.createElement("div");
+    layer.className = "modal-overlay";
+    layer.id = "invPreviewOverlay";
+    layer.innerHTML = `<div class="modal wide">
+      <div class="modal-head"><h3>معاينة الفاتورة — لم تُصدر بعد</h3><button class="modal-close" id="pvClose">×</button></div>
+      <div class="hint" style="margin-bottom:8px">هذه معاينة فقط: لا تُحفظ الفاتورة ولا يُحجز رقمها حتى تضغط «إصدار الفاتورة».</div>
+      <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px;max-height:60vh;overflow:auto;color:#111">${invoiceHtml(entry)}</div>
+      <div class="flex gap wrap">
+        <button class="btn primary" id="pvIssue">إصدار الفاتورة</button>
+        <button class="btn" id="pvBack">رجوع للتعديل</button>
+      </div></div>`;
+    document.body.appendChild(layer);
+    const back = () => layer.remove();
+    layer.querySelector("#pvClose").onclick = back;
+    layer.querySelector("#pvBack").onclick = back;
+    layer.addEventListener("mousedown", (e) => { if (e.target === layer) back(); });
+    layer.querySelector("#pvIssue").onclick = () => { layer.remove(); const fresh = buildEntry(); if (fresh) issue(fresh); };
   };
 }
 
