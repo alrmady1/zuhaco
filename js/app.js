@@ -7,6 +7,7 @@ const MENU = [
   { key: "projects", label: "المشاريع", icon: svgIcon("building", 18) },
   { key: "contractors", label: "مقاولو الباطن", icon: svgIcon("briefcase", 18) },
   { key: "quotes", label: "عروض الأسعار", icon: svgIcon("file-text", 18) },
+  { key: "invoices", label: "الفواتير", icon: svgIcon("clipboard", 18) },
   {
     key: "supervisors", label: "مهام المشرفين", icon: svgIcon("users", 18),
     children: [
@@ -33,6 +34,7 @@ const PAGE_TITLES = {
   contractors: "مقاولو الباطن",
   clients: "العملاء",
   quotes: "عروض الأسعار",
+  invoices: "الفواتير",
   visits: "زيارة موقع",
   reports: "تقارير المشرفين",
   acc_projects: "محاسبة المشاريع",
@@ -493,6 +495,7 @@ function router() {
     contractors: renderContractors,
     clients: renderClients,
     quotes: renderQuotes,
+    invoices: renderInvoices,
     visits: renderVisits,
     reports: renderReports,
     acc_projects: renderAccProjects,

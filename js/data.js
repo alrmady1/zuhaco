@@ -174,9 +174,9 @@ function calcAge(dob) {
 }
 
 const PERMISSIONS = {
-  "مدير عام": ["dashboard", "projects", "contractors", "clients", "quotes", "visits", "reports", "acc_projects", "acc_general", "acc_vat", "contracts", "settings"],
-  "مدير النظام": ["dashboard", "projects", "contractors", "clients", "quotes", "visits", "reports", "acc_projects", "acc_general", "acc_vat", "contracts", "settings"],
-  "محاسب": ["dashboard", "projects", "contractors", "clients", "acc_projects", "acc_general", "acc_vat", "contracts"],
+  "مدير عام": ["dashboard", "projects", "contractors", "clients", "quotes", "invoices", "visits", "reports", "acc_projects", "acc_general", "acc_vat", "contracts", "settings"],
+  "مدير النظام": ["dashboard", "projects", "contractors", "clients", "quotes", "invoices", "visits", "reports", "acc_projects", "acc_general", "acc_vat", "contracts", "settings"],
+  "محاسب": ["dashboard", "projects", "contractors", "clients", "invoices", "acc_projects", "acc_general", "acc_vat", "contracts"],
   "مهندس": ["dashboard", "projects", "contractors", "clients", "quotes", "visits", "reports", "contracts"],
   "مراقب موقع": ["dashboard", "visits", "reports"],
   "مسؤول مشتريات": ["dashboard", "projects", "clients", "quotes", "acc_projects"],
@@ -201,6 +201,10 @@ const PERMISSION_GROUPS = [
     { key: "quotes", label: "عرض عروض الأسعار" },
     { key: "quotes_add", label: "إنشاء عرض سعر جديد", parent: "quotes" },
     { key: "quotes_delete", label: "حذف عرض سعر", parent: "quotes" },
+  ]},
+  { group: "الفواتير", perms: [
+    { key: "invoices", label: "عرض الفواتير الضريبية" },
+    { key: "invoices_add", label: "إصدار فاتورة ضريبية جديدة", parent: "invoices" },
   ]},
   { group: "زيارة الموقع", perms: [
     { key: "visits", label: "عرض زيارات الموقع" },
