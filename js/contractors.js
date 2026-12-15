@@ -1520,7 +1520,9 @@ function openExtraWorkModal(c, project, ag, existing, onSaved) {
         att.onchange = async (e) => {
           const file = e.target.files[0];
           if (!file) { attachment = null; body.querySelector("#ex_attPreview").innerHTML = ""; return; }
-          attachment = { name: file.name, type: file.type, url: await fileToDataURL(file) };
+          const attUrl = await fileToAttachmentURL(file);
+          if (!attUrl) { e.target.value = ""; return; }
+          attachment = { name: file.name, type: file.type, url: attUrl };
           body.querySelector("#ex_attPreview").innerHTML = `<span class="file-chip">${svgIcon("paperclip", 14)} ${file.name}</span>`;
         };
       }

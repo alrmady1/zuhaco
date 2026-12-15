@@ -70,18 +70,54 @@ function dbGet(key, fallback) {
   return Object.prototype.hasOwnProperty.call(DB_CACHE, key) ? DB_CACHE[key] : fallback;
 }
 
+/* شريط خطأ ثابت لا يختفي تلقائياً — حتى لا يُظن أن التعديل حُفظ وهو لم يُحفظ على الخادم */
+function showSaveError(msg) {
+  let bar = document.getElementById("saveErrorBar");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "saveErrorBar";
+    bar.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:99999;background:#b42318;color:#fff;padding:12px 18px;font-weight:700;line-height:1.8;text-align:center;box-shadow:0 2px 12px rgba(0,0,0,.3)";
+    document.body.appendChild(bar);
+  }
+  bar.innerHTML = "";
+  const text = document.createElement("span");
+  text.textContent = msg;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "إغلاق";
+  close.style.cssText = "margin-inline-start:14px;padding:3px 12px;border-radius:6px;border:1px solid #fff;background:transparent;color:#fff;cursor:pointer;font-family:inherit";
+  close.onclick = () => bar.remove();
+  bar.appendChild(text);
+  bar.appendChild(close);
+}
+
+// أكبر حجم طلب مسموح عملياً إلى الخادم (حد Vercel 4.5 ميجا) — نتوقف قبله برسالة واضحة بدل فشل صامت
+const DB_MAX_BODY_BYTES = 4 * 1024 * 1024;
+
 function dbSet(key, value) {
   DB_CACHE[key] = value;
+  const body = JSON.stringify({ key, value });
+  const size = new Blob([body]).size;
+  if (size > DB_MAX_BODY_BYTES) {
+    console.error("dbSet payload too large", key, size);
+    showSaveError(`لم يُحفظ آخر تعديل على الخادم: حجم بيانات "${key}" (${(size / 1048576).toFixed(1)} ميجا) تجاوز الحد المسموح (4 ميجا) بسبب المرفقات (صور/ملفات الفواتير). سيختفي التعديل عند تحديث الصفحة — احذف أو استبدل المرفقات الكبيرة ثم أعد المحاولة.`);
+    return false;
+  }
   fetch("/api/data", {
     method: "POST",
     headers: Object.assign({ "Content-Type": "application/json" }, authHeader()),
-    body: JSON.stringify({ key, value }),
+    body,
   }).then(res => {
+    if (res.status === 401) throw new Error("unauthorized");
+    if (res.status === 413) throw new Error("too-large");
     if (!res.ok) throw new Error("http " + res.status);
   }).catch(e => {
     console.error("dbSet sync error", key, e);
-    toast("تعذّر حفظ آخر تعديل على الخادم — تحقق من الاتصال بالإنترنت");
+    if (e.message === "unauthorized") showSaveError("لم يُحفظ التعديل: انتهت صلاحية الجلسة. حدّث الصفحة وسجّل الدخول من جديد ثم أعد إدخال التعديل.");
+    else if (e.message === "too-large") showSaveError(`لم يُحفظ التعديل: حجم بيانات "${key}" تجاوز الحد المسموح على الخادم بسبب المرفقات. احذف أو استبدل المرفقات الكبيرة ثم أعد المحاولة.`);
+    else showSaveError("لم يُحفظ آخر تعديل على الخادم — تحقق من الاتصال بالإنترنت ثم أعد المحاولة (سيختفي التعديل عند تحديث الصفحة).");
   });
+  return true;
 }
 
 function getAuthToken() {
@@ -152,6 +188,45 @@ function fileToDataURL(file) {
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
+}
+
+/* ---------- مرفقات الفواتير والإيصالات: ضغط الصور وتحديد حجم الملفات ----------
+   المرفقات تُخزَّن داخل البيانات نفسها (Base64)، وحجم الطلب الواحد إلى الخادم محدود
+   (~4.5 ميجا في Vercel) فصور الجوال الكبيرة كانت تُفشل حفظ الحركة بالكامل. */
+const ATTACH_MAX_FILE_BYTES = 1.5 * 1024 * 1024; // لملفات PDF وغيرها غير القابلة للضغط
+
+function compressImageToDataURL(file, maxDim, quality) {
+  return new Promise((resolve, reject) => {
+    const objUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(objUrl);
+      resolve(canvas.toDataURL("image/jpeg", quality));
+    };
+    img.onerror = () => { URL.revokeObjectURL(objUrl); reject(new Error("image decode failed")); };
+    img.src = objUrl;
+  });
+}
+
+// يُرجع data URL جاهزاً للتخزين، أو null (مع رسالة) إن كان الملف أكبر من المسموح
+async function fileToAttachmentURL(file) {
+  const t = String(file.type || "");
+  if (t.indexOf("image/") === 0 && t !== "image/svg+xml" && t !== "image/gif") {
+    try { return await compressImageToDataURL(file, 1600, 0.75); } catch (e) { /* صيغة لا يفكّها المتصفح — نكمل كملف عادي */ }
+  }
+  if (file.size > ATTACH_MAX_FILE_BYTES) {
+    toast("حجم الملف كبير (أكثر من 1.5 ميجا) — اختر ملفاً أصغر، أو صوّر المستند كصورة بدل رفع PDF ثقيل");
+    return null;
+  }
+  return fileToDataURL(file);
 }
 
 /* ---------- الأدوار والصلاحيات ---------- */

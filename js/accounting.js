@@ -433,7 +433,8 @@ function openAccEntryModal(el, existingEntry) {
     input.onchange = async (e) => {
       const file = e.target.files[0];
       if (!file) { attachment = null; ov.querySelector("#e_attachmentPreview").innerHTML = ""; return; }
-      const url = await fileToDataURL(file);
+      const url = await fileToAttachmentURL(file);
+      if (!url) { e.target.value = ""; return; }
       attachment = { name: file.name, type: file.type, url };
       ov.querySelector("#e_attachmentPreview").innerHTML = `<span class="file-chip">${svgIcon("paperclip", 14)} ${file.name}</span>`;
     };
@@ -1955,7 +1956,8 @@ function openPersonalDocModal(el, existing, persons) {
   ov.querySelector("#pd_attachment").onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) { attachment = null; ov.querySelector("#pd_attachmentPreview").innerHTML = ""; return; }
-    const url = await fileToDataURL(file);
+    const url = await fileToAttachmentURL(file);
+    if (!url) { e.target.value = ""; return; }
     attachment = { name: file.name, type: file.type, url };
     ov.querySelector("#pd_attachmentPreview").innerHTML = `<span class="file-chip">${svgIcon("paperclip", 14)} ${file.name}</span>`;
   };
@@ -2101,7 +2103,8 @@ function openDocExpiryModal(el, existing, categories) {
   ov.querySelector("#d_attachment").onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) { attachment = null; ov.querySelector("#d_attachmentPreview").innerHTML = ""; return; }
-    const url = await fileToDataURL(file);
+    const url = await fileToAttachmentURL(file);
+    if (!url) { e.target.value = ""; return; }
     attachment = { name: file.name, type: file.type, url };
     ov.querySelector("#d_attachmentPreview").innerHTML = `<span class="file-chip">${svgIcon("paperclip", 14)} ${file.name}</span>`;
   };
@@ -2325,7 +2328,8 @@ function openGeneralExpenseModal(el, existingEntry, preset) {
   ov.querySelector("#g_attachment").onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) { attachment = null; ov.querySelector("#g_attachmentPreview").innerHTML = ""; return; }
-    const url = await fileToDataURL(file);
+    const url = await fileToAttachmentURL(file);
+    if (!url) { e.target.value = ""; return; }
     attachment = { name: file.name, type: file.type, url };
     ov.querySelector("#g_attachmentPreview").innerHTML = `<span class="file-chip">${svgIcon("paperclip", 14)} ${file.name}</span>`;
   };
