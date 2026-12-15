@@ -1790,7 +1790,7 @@ function vehicleLabel(v) {
 function docAttachmentCell(att) {
   if (!att) return "-";
   if ((att.type || "").indexOf("image/") === 0) {
-    return `<a href="${att.url}" target="_blank" rel="noopener" class="veh-doc-thumb" title="${att.name || "عرض المرفق"}"><img src="${att.url}"></a>`;
+    return `<a href="${att.url}" target="_blank" rel="noopener" class="veh-doc-thumb" title="${att.name || "عرض المرفق"}"><img ${isAttRef(att.url) ? `data-attsrc="${att.url}"` : `src="${att.url}"`}></a>`;
   }
   return `<a href="${att.url}" target="_blank" rel="noopener" class="badge blue" style="text-decoration:none">${svgIcon("paperclip", 14)} عرض المرفق</a>`;
 }

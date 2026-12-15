@@ -267,6 +267,7 @@ function renderApp() {
     APP_BOOTSTRAPPED = true;
   }
 
+  scheduleAttachmentMigration();
   const root = document.getElementById("root");
   root.innerHTML = `
     <div class="app-shell">

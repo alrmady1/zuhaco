@@ -193,7 +193,7 @@ function fileToDataURL(file) {
 /* ---------- مرفقات الفواتير والإيصالات: ضغط الصور وتحديد حجم الملفات ----------
    المرفقات تُخزَّن داخل البيانات نفسها (Base64)، وحجم الطلب الواحد إلى الخادم محدود
    (~4.5 ميجا في Vercel) فصور الجوال الكبيرة كانت تُفشل حفظ الحركة بالكامل. */
-const ATTACH_MAX_FILE_BYTES = 1.5 * 1024 * 1024; // لملفات PDF وغيرها غير القابلة للضغط
+const ATTACH_MAX_FILE_BYTES = 2.5 * 1024 * 1024; // لملفات PDF وغيرها غير القابلة للضغط
 
 function compressImageToDataURL(file, maxDim, quality) {
   return new Promise((resolve, reject) => {
@@ -216,17 +216,150 @@ function compressImageToDataURL(file, maxDim, quality) {
   });
 }
 
-// يُرجع data URL جاهزاً للتخزين، أو null (مع رسالة) إن كان الملف أكبر من المسموح
+// يضغط الصورة (أو يتحقق من حجم الملف) ثم يحفظه في مخزن المرفقات المنفصل ويُرجع مرجعاً "att:..."
+// يُخزَّن في الحركة بدل الملف نفسه — فلا يكبر سجل الحركات أبداً. يُرجع null (مع رسالة) عند الفشل.
 async function fileToAttachmentURL(file) {
+  let dataUrl = null;
   const t = String(file.type || "");
   if (t.indexOf("image/") === 0 && t !== "image/svg+xml" && t !== "image/gif") {
-    try { return await compressImageToDataURL(file, 1600, 0.75); } catch (e) { /* صيغة لا يفكّها المتصفح — نكمل كملف عادي */ }
+    try { dataUrl = await compressImageToDataURL(file, 1600, 0.75); } catch (e) { /* صيغة لا يفكّها المتصفح — نكمل كملف عادي */ }
   }
-  if (file.size > ATTACH_MAX_FILE_BYTES) {
-    toast("حجم الملف كبير (أكثر من 1.5 ميجا) — اختر ملفاً أصغر، أو صوّر المستند كصورة بدل رفع PDF ثقيل");
+  if (!dataUrl) {
+    if (file.size > ATTACH_MAX_FILE_BYTES) {
+      toast("حجم الملف كبير (أكثر من 2.5 ميجا) — اختر ملفاً أصغر، أو صوّر المستند كصورة بدل رفع PDF ثقيل");
+      return null;
+    }
+    dataUrl = await fileToDataURL(file);
+  }
+  const ref = ATT_PREFIX + uid("att");
+  try {
+    await attBackendPut(ref, dataUrl);
+  } catch (e) {
+    console.error("attachment upload failed", e);
+    toast(e && e.message === "unauthorized" ? "انتهت صلاحية الجلسة — حدّث الصفحة وسجّل الدخول ثم أعد رفع المرفق" : "تعذّر رفع المرفق — تحقق من الاتصال وأعد المحاولة");
     return null;
   }
-  return fileToDataURL(file);
+  ATT_MEM[ref] = dataUrl;
+  return ref;
+}
+
+/* ---------- مخزن المرفقات المنفصل ----------
+   المرفقات (صور/PDF الفواتير والإيصالات) لا تُخزَّن داخل سجل الحركات، بل في مخزن مستقل
+   وتُحمَّل عند الضغط على "عرض المرفق" فقط. الحركة تحمل المرجع "att:..." في attachment.url. */
+const ATT_PREFIX = "att:";
+const ATT_MEM = {}; // ref → data URL (ذاكرة الجلسة)
+function isAttRef(u) { return typeof u === "string" && u.indexOf(ATT_PREFIX) === 0; }
+
+async function attLoad(ref) {
+  if (ATT_MEM[ref]) return ATT_MEM[ref];
+  const v = await attBackendGet(ref);
+  if (v) ATT_MEM[ref] = v;
+  return v;
+}
+
+function dataUrlToBlob(dataUrl) {
+  const comma = dataUrl.indexOf(",");
+  const head = dataUrl.slice(0, comma), body = dataUrl.slice(comma + 1);
+  const mime = (head.match(/^data:([^;,]+)/) || [])[1] || "application/octet-stream";
+  if (!/;base64/.test(head)) return new Blob([decodeURIComponent(body)], { type: mime });
+  const bin = atob(body);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: mime });
+}
+
+// فتح أي رابط مرفق ("att:..." أو data: القديم) في تبويب جديد عبر Blob (المتصفحات تمنع التنقل المباشر لروابط data:)
+document.addEventListener("click", async (e) => {
+  const a = e.target.closest && e.target.closest("a[href]");
+  if (!a) return;
+  const href = a.getAttribute("href") || "";
+  if (!isAttRef(href) && href.indexOf("data:") !== 0) return;
+  e.preventDefault();
+  const w = window.open("", "_blank");
+  try {
+    const data = isAttRef(href) ? await attLoad(href) : href;
+    if (!data) throw new Error("not found");
+    const url = URL.createObjectURL(dataUrlToBlob(data));
+    if (w) w.location.href = url; else window.open(url, "_blank");
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+  } catch (err) {
+    console.error("open attachment failed", href.slice(0, 40), err);
+    if (w) w.close();
+    toast("تعذّر تحميل المرفق — تحقق من الاتصال أو أن الملف لم يُحذف");
+  }
+});
+
+// صور مصغّرة بمرجع مرفق: <img data-attsrc="att:..."> تُحمَّل بعد الرسم
+function hydrateAttImages() {
+  document.querySelectorAll("img[data-attsrc]").forEach(img => {
+    const ref = img.getAttribute("data-attsrc");
+    img.removeAttribute("data-attsrc");
+    attLoad(ref).then(d => { if (d) img.src = d; }).catch(() => {});
+  });
+}
+let ATT_HYDRATE_QUEUED = false;
+new MutationObserver(() => {
+  if (ATT_HYDRATE_QUEUED) return;
+  ATT_HYDRATE_QUEUED = true;
+  setTimeout(() => { ATT_HYDRATE_QUEUED = false; hydrateAttImages(); }, 50);
+}).observe(document.documentElement, { childList: true, subtree: true });
+
+/* ---------- ترحيل المرفقات القديمة (المخزّنة داخل الحركات) إلى المخزن المنفصل — مرة واحدة تلقائياً ---------- */
+function collectAttachmentHolders(node, out, depth) {
+  if (!node || typeof node !== "object" || depth > 6) return;
+  if (Array.isArray(node)) { node.forEach(n => collectAttachmentHolders(n, out, depth + 1)); return; }
+  const a = node.attachment;
+  if (a && typeof a === "object" && typeof a.url === "string" && a.url.indexOf("data:") === 0) out.push(a);
+  Object.keys(node).forEach(k => { if (k !== "attachment") collectAttachmentHolders(node[k], out, depth + 1); });
+}
+
+let ATT_MIGRATION_SCHEDULED = false;
+function scheduleAttachmentMigration() {
+  if (ATT_MIGRATION_SCHEDULED) return;
+  ATT_MIGRATION_SCHEDULED = true;
+  setTimeout(() => { migrateInlineAttachments().catch(e => console.error("attachment migration failed", e)); }, 3000);
+}
+
+async function migrateInlineAttachments() {
+  let moved = 0, failed = 0;
+  for (const key of dbKeys()) {
+    if (key.indexOf(ATT_PREFIX) === 0) continue;
+    const root = dbGet(key, null);
+    if (!root || typeof root !== "object") continue;
+    const holders = [];
+    collectAttachmentHolders(root, holders, 0);
+    if (!holders.length) continue;
+    let changed = false;
+    for (const att of holders) {
+      const ref = ATT_PREFIX + uid("att");
+      try {
+        await attBackendPut(ref, att.url);
+        ATT_MEM[ref] = att.url;
+        att.url = ref; // يُستبدل فقط بعد نجاح الرفع
+        moved++; changed = true;
+      } catch (e) { failed++; }
+    }
+    if (changed) dbSet(key, root);
+  }
+  if (moved) toast("تم نقل " + moved + " مرفق إلى مخزن المرفقات لتسريع الحفظ" + (failed ? " — تعذّر نقل " + failed : ""));
+}
+
+function dbKeys() { return Object.keys(DB_CACHE); }
+
+async function attBackendPut(ref, dataUrl) {
+  const res = await fetch("/api/data", {
+    method: "POST",
+    headers: Object.assign({ "Content-Type": "application/json" }, authHeader()),
+    body: JSON.stringify({ key: ref, value: dataUrl }),
+  });
+  if (res.status === 401) throw new Error("unauthorized");
+  if (!res.ok) throw new Error("http " + res.status);
+}
+
+async function attBackendGet(ref) {
+  const res = await fetch("/api/data?key=" + encodeURIComponent(ref), { headers: authHeader() });
+  if (!res.ok) throw new Error("http " + res.status);
+  return (await res.json()).value;
 }
 
 /* ---------- الأدوار والصلاحيات ---------- */
