@@ -19,11 +19,26 @@ function focusAccRow(el) {
   setTimeout(() => row.classList.remove("row-focus"), 4000);
 }
 
-const ACC_TYPES = ["إيراد مشروع", "دفعة مشتريات", "دفعة مقاول باطن", "مصروف مواد", "مصروف عمال", "مصروف نثرية"];
+const ACC_RETURN_TYPE = "مرتجع";
+const ACC_TYPES = ["إيراد مشروع", "دفعة مشتريات", "دفعة مقاول باطن", "مصروف مواد", "مصروف عمال", "مصروف نثرية", ACC_RETURN_TYPE];
 const ACC_EXPENSE_TYPES = ["دفعة مشتريات", "دفعة مقاول باطن", "مصروف مواد", "مصروف عمال", "مصروف نثرية"];
+/* المرتجع: مبلغ يعود للشركة من مورد/بند مصروف سابق — يُخصم من مصاريف المشروع (ومن البند الذي يتبعه) */
+function accIsReturn(e) { return !!e && e.type === ACC_RETURN_TYPE; }
+function accReturnTarget(e) { return ACC_EXPENSE_TYPES.includes(e.returnFromType) ? e.returnFromType : "دفعة مشتريات"; }
+/* صافي المصاريف = مجموع حركات المصاريف − مجموع المرتجعات (اختيارياً لبند واحد فقط) */
+function accNetExpenses(list, onlyType) {
+  return list.reduce((s, e) => {
+    const amt = Number(e.amount || 0);
+    if (ACC_EXPENSE_TYPES.includes(e.type) && (!onlyType || e.type === onlyType)) return s + amt;
+    if (accIsReturn(e) && (!onlyType || accReturnTarget(e) === onlyType)) return s - amt;
+    return s;
+  }, 0);
+}
+function accReturnsTotal(list) { return list.filter(accIsReturn).reduce((s, e) => s + Number(e.amount || 0), 0); }
 const ACC_TYPE_BADGE = {
   "إيراد مشروع": "green", "فاتورة ضريبية": "green",
   "دفعة مشتريات": "blue", "دفعة مقاول باطن": "orange", "مصروف مواد": "orange", "مصروف عمال": "orange", "مصروف نثرية": "gray",
+  "مرتجع": "green",
 };
 const PAYMENT_METHODS = ["تحويل بنكي", "كاش", "شبكة", "سداد حكومي"];
 /* ---------- قائمة المصاريف والعهد (تصنيفات المصاريف الإدارية وبنودها الفرعية) ---------- */
@@ -97,10 +112,11 @@ function renderAccProjects(el) {
 
   const EXPENSE_TYPES = ACC_EXPENSE_TYPES;
   const revenue = entries.filter(e => e.type === "إيراد مشروع" || e.type === "فاتورة ضريبية").reduce((s, e) => s + Number(e.amount || 0), 0);
-  const expenses = entries.filter(e => EXPENSE_TYPES.includes(e.type)).reduce((s, e) => s + Number(e.amount || 0), 0);
+  const expenses = accNetExpenses(entries);
+  const returnsTotal = accReturnsTotal(entries);
   const net = revenue - expenses;
   const expenseByType = {};
-  EXPENSE_TYPES.forEach(t => expenseByType[t] = entries.filter(e => e.type === t).reduce((s, e) => s + Number(e.amount || 0), 0));
+  EXPENSE_TYPES.forEach(t => expenseByType[t] = accNetExpenses(entries, t));
   const totalValue = projectTotalValue(project);
   const remaining = totalValue !== null ? totalValue - revenue : null;
 
@@ -114,7 +130,7 @@ function renderAccProjects(el) {
 
     <div class="grid cols-3" style="margin-bottom:18px">
       <div class="stat-card"><div class="label">إجمالي الإيرادات</div><div class="value success">${fmtMoney(revenue)}</div></div>
-      <div class="stat-card"><div class="label">إجمالي المصاريف</div><div class="value danger">${fmtMoney(expenses)}</div></div>
+      <div class="stat-card"><div class="label">صافي المصاريف${returnsTotal ? " (بعد خصم المرتجعات)" : ""}</div><div class="value danger">${fmtMoney(expenses)}</div>${returnsTotal ? `<div class="text-muted" style="font-size:11.5px;margin-top:4px">المرتجعات: −${fmtMoney(returnsTotal)}</div>` : ""}</div>
       <div class="stat-card"><div class="label">صافي الربح</div><div class="value ${net >= 0 ? "success" : "danger"}">${fmtMoney(net)}</div></div>
     </div>
 
@@ -151,13 +167,14 @@ function renderAccProjects(el) {
             ${entries.map(e => `
               <tr data-rowid="${e.id}">
                 <td><span class="badge ${ACC_TYPE_BADGE[e.type] || "gray"}">${e.type}</span></td>
-                <td><strong>${fmtMoney(e.amount)}</strong></td>
+                <td>${accIsReturn(e) ? `<strong class="success">−${fmtMoney(e.amount)}</strong>` : `<strong>${fmtMoney(e.amount)}</strong>`}</td>
                 <td>${e.vatApplicable ? `<span class="badge blue">خاضع (${fmtMoney(e.vatAmount || Number(e.amount) * VAT_RATE)})</span>` : `<span class="badge gray">غير خاضع</span>`}</td>
                 <td>${fmtDate(e.date)}</td>
                 <td class="text-muted">
                   ${e.note || (e.invoiceNumber ? "فاتورة رقم " + e.invoiceNumber : "-")}
                   ${e.contractorName ? `<br><span style="font-size:11px">مقاول الباطن: ${e.contractorName}</span>` : ""}
                   ${e.vendorName ? `<br><span style="font-size:11px">التاجر: ${e.vendorName}${e.invoiceRefNumber ? " — فاتورة رقم " + e.invoiceRefNumber : ""}</span>` : ""}
+                  ${accIsReturn(e) ? `<br><span style="font-size:11px">يُخصم من: ${accReturnTarget(e)}${e.returnRefNumber ? " — مرجع " + e.returnRefNumber : ""}</span>` : ""}
                   ${e.paymentMethod ? `<br><span class="badge gray" style="font-size:10.5px">${e.paymentMethod}</span>` : ""}
                 </td>
                 <td>${e.attachment ? `<a href="${e.attachment.url}" target="_blank" rel="noopener" class="badge blue" style="text-decoration:none">${svgIcon("paperclip", 14)} عرض المرفق</a>` : "-"}</td>
@@ -259,7 +276,7 @@ function printAccProjectsLog(project, from, to, types) {
     .slice().sort((a, b) => (a.date || "").localeCompare(b.date || ""));
 
   const revenue = list.filter(e => e.type === "إيراد مشروع" || e.type === "فاتورة ضريبية").reduce((s, e) => s + Number(e.amount || 0), 0);
-  const expenses = list.filter(e => ACC_EXPENSE_TYPES.includes(e.type)).reduce((s, e) => s + Number(e.amount || 0), 0);
+  const expenses = accNetExpenses(list);
   const net = revenue - expenses;
 
   const rangeLabel = from && to ? `من ${fmtDate(from)} إلى ${fmtDate(to)}` : from ? `من ${fmtDate(from)}` : to ? `حتى ${fmtDate(to)}` : "كل الفترات";
@@ -280,8 +297,8 @@ function printAccProjectsLog(project, from, to, types) {
           <tbody>
             ${list.map(e => `
               <tr>
-                <td>${escHtml(e.type)}</td>
-                <td><strong>${fmtMoney(e.amount)}</strong></td>
+                <td>${escHtml(e.type)}${accIsReturn(e) ? ` (من ${escHtml(accReturnTarget(e))})` : ""}</td>
+                <td><strong>${accIsReturn(e) ? "−" : ""}${fmtMoney(e.amount)}</strong></td>
                 <td>${fmtDate(e.date)}</td>
                 <td>${escHtml(e.note || (e.invoiceNumber ? "فاتورة رقم " + e.invoiceNumber : "-"))}</td>
               </tr>`).join("")}
@@ -290,7 +307,7 @@ function printAccProjectsLog(project, from, to, types) {
       </div>
       <div class="grid cols-3" style="margin-top:14px">
         <div class="stat-card"><div class="label">إجمالي الإيرادات</div><div class="value success">${fmtMoney(revenue)}</div></div>
-        <div class="stat-card"><div class="label">إجمالي المصاريف</div><div class="value danger">${fmtMoney(expenses)}</div></div>
+        <div class="stat-card"><div class="label">صافي المصاريف (بعد المرتجعات)</div><div class="value danger">${fmtMoney(expenses)}</div></div>
         <div class="stat-card"><div class="label">الصافي</div><div class="value ${net >= 0 ? "success" : "danger"}">${fmtMoney(net)}</div></div>
       </div>
       ` : `<div class="empty-state"><div class="ic">${svgIcon("dollar", 40)}</div>لا توجد حركات ضمن الفترة/الأنواع المحددة</div>`}
@@ -314,7 +331,9 @@ function openAccEntryViewModal(e) {
     <div class="modal-head"><h3>تفاصيل الحركة المالية</h3><button class="modal-close" id="mClose">×</button></div>
     ${receiptEntryButtonHtml(e)}
     <div class="kv-row"><span class="k">النوع</span><span class="v">${e.type}</span></div>
-    <div class="kv-row"><span class="k">المبلغ</span><span class="v">${fmtMoney(e.amount)}</span></div>
+    <div class="kv-row"><span class="k">المبلغ</span><span class="v">${accIsReturn(e) ? "−" : ""}${fmtMoney(e.amount)}</span></div>
+    ${accIsReturn(e) ? `<div class="kv-row"><span class="k">يُخصم من بند</span><span class="v">${accReturnTarget(e)}</span></div>` : ""}
+    ${e.returnRefNumber ? `<div class="kv-row"><span class="k">رقم الفاتورة / الإشعار المرتجع</span><span class="v">${e.returnRefNumber}</span></div>` : ""}
     <div class="kv-row"><span class="k">التاريخ</span><span class="v">${fmtDate(e.date)}</span></div>
     <div class="kv-row"><span class="k">ضريبة القيمة المضافة</span><span class="v">${e.vatApplicable ? `خاضع (${fmtMoney(e.vatAmount || Number(e.amount) * VAT_RATE)})` : "غير خاضع"}</span></div>
     ${e.contractorName ? `<div class="kv-row"><span class="k">مقاول الباطن</span><span class="v">${e.contractorName}</span></div>` : ""}
@@ -422,6 +441,25 @@ function openAccEntryModal(el, existingEntry) {
         </div>
       `;
       wireAttachment();
+    } else if (type === ACC_RETURN_TYPE) {
+      const curTarget = isEdit && existingEntry.type === ACC_RETURN_TYPE ? accReturnTarget(existingEntry) : "دفعة مشتريات";
+      extraBox.innerHTML = `
+        <div class="hint" style="margin-bottom:10px">المرتجع يُخصم من إجمالي مصاريف المشروع ومن البند المختار أدناه.</div>
+        <div class="grid cols-2">
+          <div class="field"><label>يُخصم من بند</label><select id="e_returnFrom">${ACC_EXPENSE_TYPES.map(t => `<option value="${t}" ${curTarget === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+          <div class="field"><label>طريقة الاستلام</label><select id="e_paymentMethod">${PAYMENT_METHODS.map(m => `<option value="${m}" ${isEdit && existingEntry.paymentMethod === m ? "selected" : ""}>${m}</option>`).join("")}</select></div>
+        </div>
+        <div class="grid cols-2">
+          <div class="field"><label>التاجر / المورّد (اختياري)</label><input id="e_vendor" value="${isEdit ? (existingEntry.vendorName || "") : ""}"></div>
+          <div class="field"><label>رقم الفاتورة أو إشعار الدائن (اختياري)</label><input id="e_returnRef" value="${isEdit ? (existingEntry.returnRefNumber || "") : ""}"></div>
+        </div>
+        <div class="field">
+          <label>إشعار المرتجع أو إيصال الاستلام (اختياري)</label>
+          <input type="file" id="e_attachment" accept=".pdf,image/*">
+          <div id="e_attachmentPreview" class="flex wrap" style="margin-top:8px">${attachment ? `<span class="file-chip">${svgIcon("paperclip", 14)} ${attachment.name || "المرفق الحالي"}</span>` : ""}</div>
+        </div>
+      `;
+      wireAttachment();
     } else {
       extraBox.innerHTML = "";
     }
@@ -467,6 +505,11 @@ function openAccEntryModal(el, existingEntry) {
       entry.contractorName = con.name;
       entry.attachment = attachment;
     } else if (type === "إيراد مشروع") {
+      entry.attachment = attachment;
+    } else if (type === ACC_RETURN_TYPE) {
+      entry.returnFromType = ov.querySelector("#e_returnFrom").value;
+      entry.vendorName = ov.querySelector("#e_vendor").value.trim();
+      entry.returnRefNumber = ov.querySelector("#e_returnRef").value.trim();
       entry.attachment = attachment;
     }
     const entries = dbGet("accProjects", []);
@@ -601,7 +644,7 @@ function renderAccGeneralProjectsTab(el) {
   function statsFor(projectId) {
     const list = entries.filter(e => e.projectId === projectId);
     const revenue = list.filter(e => e.type === "إيراد مشروع" || e.type === "فاتورة ضريبية").reduce((s, e) => s + Number(e.amount || 0), 0);
-    const expenses = list.filter(e => ACC_EXPENSE_TYPES.includes(e.type)).reduce((s, e) => s + Number(e.amount || 0), 0);
+    const expenses = accNetExpenses(list);
     return { revenue, expenses, net: revenue - expenses };
   }
 
@@ -649,14 +692,15 @@ function renderAccGeneralVatTab(el) {
   const revenueEntries = projEntries.filter(e => e.type === "إيراد مشروع" || e.type === "فاتورة ضريبية")
     .slice().sort((a, b) => (a.date > b.date ? 1 : -1));
   const purchaseEntries = [
-    ...projEntries.filter(e => ACC_EXPENSE_TYPES.includes(e.type)),
+    ...projEntries.filter(e => ACC_EXPENSE_TYPES.includes(e.type) || accIsReturn(e)),
     ...genEntries,
   ].slice().sort((a, b) => (a.date > b.date ? 1 : -1));
+  const vatSign = (e) => (accIsReturn(e) ? -1 : 1); // المرتجع يُنقص المشتريات وضريبة المدخلات
 
   const outputSales = revenueEntries.reduce((s, e) => s + Number(e.amountBeforeTax ?? e.amount), 0);
   const outputVat = revenueEntries.reduce((s, e) => s + Number(e.vatAmount || 0), 0);
-  const inputPurchases = purchaseEntries.reduce((s, e) => s + Number(e.amount), 0);
-  const inputVat = purchaseEntries.reduce((s, e) => s + Number(e.vatAmount || 0), 0);
+  const inputPurchases = purchaseEntries.reduce((s, e) => s + vatSign(e) * Number(e.amount), 0);
+  const inputVat = purchaseEntries.reduce((s, e) => s + vatSign(e) * Number(e.vatAmount || 0), 0);
   const net = outputVat - inputVat;
 
   function projectNameOf(e) { return (dbGet("projects", []).find(p => p.id === e.projectId) || {}).name || "-"; }
@@ -708,9 +752,9 @@ function renderAccGeneralVatTab(el) {
               <tr>
                 <td>${fmtDate(e.date)}</td>
                 <td class="text-muted">${e.projectId ? projectNameOf(e) + " — " + e.type : e.category + (generalExpenseSubtitle(e) ? " — " + generalExpenseSubtitle(e) : "")}</td>
-                <td>${fmtMoney(e.amount)}</td>
-                <td>${fmtMoney(e.vatAmount || 0)}</td>
-                <td><strong>${fmtMoney(Number(e.amount) + Number(e.vatAmount || 0))}</strong></td>
+                <td>${accIsReturn(e) ? "−" : ""}${fmtMoney(e.amount)}</td>
+                <td>${accIsReturn(e) ? "−" : ""}${fmtMoney(e.vatAmount || 0)}</td>
+                <td><strong>${accIsReturn(e) ? "−" : ""}${fmtMoney(Number(e.amount) + Number(e.vatAmount || 0))}</strong></td>
               </tr>`).join("")}
           </tbody>
         </table>
@@ -2618,9 +2662,9 @@ function renderAccVat(el) {
   const outputSales = projEntries.filter(e => e.type === "إيراد مشروع" || e.type === "فاتورة ضريبية").reduce((s, e) => s + Number(e.amountBeforeTax ?? e.amount), 0);
   const outputVat = projEntries.filter(e => e.type === "إيراد مشروع" || e.type === "فاتورة ضريبية").reduce((s, e) => s + Number(e.vatAmount || 0), 0);
 
-  const inputPurchases = projEntries.filter(e => ACC_EXPENSE_TYPES.includes(e.type)).reduce((s, e) => s + Number(e.amount), 0)
+  const inputPurchases = accNetExpenses(projEntries)
     + genEntries.reduce((s, e) => s + Number(e.amount), 0);
-  const inputVat = projEntries.filter(e => ACC_EXPENSE_TYPES.includes(e.type)).reduce((s, e) => s + Number(e.vatAmount || 0), 0)
+  const inputVat = projEntries.reduce((s, e) => s + (ACC_EXPENSE_TYPES.includes(e.type) ? 1 : accIsReturn(e) ? -1 : 0) * Number(e.vatAmount || 0), 0)
     + genEntries.reduce((s, e) => s + Number(e.vatAmount || 0), 0);
 
   const net = outputVat - inputVat;
