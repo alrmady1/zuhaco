@@ -870,6 +870,9 @@ table.data-table tr:hover td { background: #fafcff; }
 .quote-specs .print-cat-table { font-size: 13px; background: #fff; color: #111; }
 .quote-specs .print-cat-table .pc-num { width: 46px; }
 .quote-specs-note { font-size: 12.5px; font-weight: 700; margin: 0; }
+.quote-specs .spec-plain-cell { line-height: 1.9; text-align: right; }
+.spec-plain { display: flex; align-items: center; gap: 6px; font-size: 12.5px; margin-top: 6px; cursor: pointer; color: var(--text-muted, inherit); }
+.spec-plain input { width: auto; margin: 0; }
 @media print {
   .quote-specs .print-cat-table { break-inside: auto; page-break-inside: auto; font-size: 11.5px; }
   .quote-specs tr { break-inside: avoid; page-break-inside: avoid; }

@@ -81,7 +81,7 @@ function supplyInstallLabel(it) {
 }
 
 /* ---------- عرض مقطوعية بمواصفات عامة (بدل البنود التفصيلية) ---------- */
-// q.pricingMode = "specs" ← q.specs: [{title, text}] (كل سطر في text مواصفة) + q.lumpAmount مبلغ المقطوعية
+// q.pricingMode = "specs" ← q.specs: [{title, text, plain}] (كل سطر في text مواصفة؛ plain = الأسطر كلها شرح لبند واحد بدون ترقيم) + q.lumpAmount مبلغ المقطوعية
 const QUOTE_SPEC_PRESETS = ["نطاق الأعمال", "البلاط والأرضيات", "المواد المستخدمة", "الدهانات", "السباكة", "الكهرباء"];
 function isSpecsQuote(q) { return !!q && q.pricingMode === "specs"; }
 function specLines(text) { return String(text || "").split("\n").map(s => s.trim()).filter(Boolean); }
@@ -1053,7 +1053,7 @@ function specsBuilderHtml(q) {
   return `
     <div class="card">
       <h3>${svgIcon("layers", 22)} المواصفات العامة للأعمال</h3>
-      <div class="hint" style="margin-bottom:10px">اكتب كل مواصفة في سطر مستقل (مثال: بلاط بورسلان 60×120)، وتظهر في العرض كأسطر مرقمة.</div>
+      <div class="hint" style="margin-bottom:10px">اكتب كل مواصفة في سطر مستقل (مثال: بلاط بورسلان 60×120)، وتظهر في العرض كأسطر مرقمة. وإذا كانت الأسطر كلها شرحاً لبند واحد فعّل «بدون ترقيم» للقسم.</div>
       ${groups.map((g, i) => `
         <div class="spec-group">
           <div class="flex gap">
@@ -1062,7 +1062,8 @@ function specsBuilderHtml(q) {
             <button type="button" class="btn sm" data-specdown="${i}" title="تحريك للأسفل" ${i === groups.length - 1 ? "disabled" : ""}>↓</button>
             <button type="button" class="btn-icon danger" data-specdel="${i}" title="حذف القسم">${ICON_DELETE}</button>
           </div>
-          <textarea data-spectext="${i}" rows="5" placeholder="كل سطر مواصفة مستقلة">${escHtml(g.text || "")}</textarea>
+          <textarea data-spectext="${i}" rows="5" placeholder="${g.plain ? "اكتب شرح البند على عدة أسطر — تظهر كفقرة واحدة بدون ترقيم" : "كل سطر مواصفة مستقلة"}">${escHtml(g.text || "")}</textarea>
+          <label class="spec-plain"><input type="checkbox" data-specplain="${i}" ${g.plain ? "checked" : ""}> بدون ترقيم — الأسطر كلها شرح لبند واحد</label>
         </div>`).join("")}
       <div class="pill-group">
         ${QUOTE_SPEC_PRESETS.filter(n => !groups.some(g => g.title === n)).map(n => `<div class="pill" data-specadd="${n}">+ ${n}</div>`).join("")}
@@ -1085,6 +1086,12 @@ function bindSpecsBuilderEvents(el, q) {
   });
   el.querySelectorAll("[data-spectitle]").forEach(i => i.oninput = () => { q.specs[i.dataset.spectitle].title = i.value; });
   el.querySelectorAll("[data-spectext]").forEach(t => t.oninput = () => { q.specs[t.dataset.spectext].text = t.value; });
+  el.querySelectorAll("[data-specplain]").forEach(c => c.onchange = () => {
+    const g = q.specs[c.dataset.specplain];
+    if (c.checked) g.plain = true; else delete g.plain;
+    const t = el.querySelector(`[data-spectext="${c.dataset.specplain}"]`);
+    if (t) t.placeholder = c.checked ? "اكتب شرح البند على عدة أسطر — تظهر كفقرة واحدة بدون ترقيم" : "كل سطر مواصفة مستقلة";
+  });
   el.querySelectorAll("[data-specadd]").forEach(p => p.onclick = () => {
     q.specs = q.specs || [];
     q.specs.push({ title: p.dataset.specadd, text: "" });
@@ -1121,7 +1128,9 @@ function quoteSpecsViewHtml(q) {
         <tr class="print-cat-title-row"><th colspan="2">${toArabicNum(gi + 1)}. ${escHtml(g.title || "المواصفات العامة")}</th></tr>
       </thead>
       <tbody>
-        ${specLines(g.text).map((line, i) => `<tr><td class="pc-num">${toArabicNum(i + 1)}</td><td class="pc-desc">${escHtml(line)}</td></tr>`).join("")}
+        ${g.plain
+          ? `<tr><td class="pc-desc spec-plain-cell" colspan="2">${specLines(g.text).map(escHtml).join("<br>")}</td></tr>`
+          : specLines(g.text).map((line, i) => `<tr><td class="pc-num">${toArabicNum(i + 1)}</td><td class="pc-desc">${escHtml(line)}</td></tr>`).join("")}
       </tbody>
     </table>`).join("")}
     <p class="quote-specs-note">الأعمال المذكورة أعلاه بنظام المقطوعية.</p>
@@ -1738,6 +1747,7 @@ function buildQuoteXlsx(q) {
       text(r, 0, XS.cat, (gi + 1) + " — " + (g.title || "المواصفات العامة")); merge(r, 0, 5); fillRow(r, 0, 5, XS.cat);
       r++;
       specLines(g.text).forEach((line, i) => {
+        if (g.plain) { text(r, 0, XS.text, line); merge(r, 0, 5); fillRow(r, 0, 5, XS.text); r++; return; }
         text(r, 0, XS.text, (gi + 1) + "-" + (i + 1));
         text(r, 1, XS.text, line); merge(r, 1, 5); fillRow(r, 1, 5, XS.text);
         r++;
