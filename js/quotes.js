@@ -1196,22 +1196,22 @@ function renderQuoteView(el) {
     ${q.showCompanyHeader !== false ? companyHeaderHtml() : ""}
 
     <div class="card quote-info-card">
-      <div class="grid cols-2">
+      <div class="quote-info-grid">
         <div>
           <h3 class="mt-0">${svgIcon("users", 22)} بيانات العميل <span class="text-muted no-print" style="font-size:11px;font-weight:400">(قابلة للتعديل)</span></h3>
-          <div class="kv-2col">
-          <div class="kv-row"><span class="k">الاسم</span><input class="kv-input" id="vc_name" value="${q.client.name}"></div>
-          <div class="kv-row"><span class="k">الجوال</span><input class="kv-input" id="vc_phone" value="${q.client.phone || ""}"></div>
-          <div class="kv-row"><span class="k">البريد</span><input class="kv-input" id="vc_email" value="${q.client.email || ""}"></div>
-          <div class="kv-row"><span class="k">الرقم الضريبي للعميل</span><input class="kv-input" id="vc_tax" value="${q.client.taxNumber || ""}"></div>
+          <div class="kv-1col">
+          <div class="kv-row"><span class="k">الاسم</span><textarea class="kv-input kv-wrap" id="vc_name" rows="1">${escHtml(q.client.name || "")}</textarea></div>
+          <div class="kv-row${q.client.phone ? "" : " kv-empty"}"><span class="k">الجوال</span><textarea class="kv-input kv-wrap" id="vc_phone" rows="1" placeholder="أضف الجوال">${escHtml(q.client.phone || "")}</textarea></div>
+          <div class="kv-row${q.client.email ? "" : " kv-empty"}"><span class="k">البريد</span><textarea class="kv-input kv-wrap" id="vc_email" rows="1" placeholder="أضف البريد">${escHtml(q.client.email || "")}</textarea></div>
+          <div class="kv-row${q.client.taxNumber ? "" : " kv-empty"}"><span class="k">الرقم الضريبي للعميل</span><textarea class="kv-input kv-wrap" id="vc_tax" rows="1" placeholder="أضف الرقم الضريبي">${escHtml(q.client.taxNumber || "")}</textarea></div>
           </div>
         </div>
         <div>
           <h3 class="mt-0">${svgIcon("folder", 22)} بيانات المشروع</h3>
-          <div class="kv-2col">
-          <div class="kv-row"><span class="k">اسم المشروع</span><span class="v">${q.projectName}</span></div>
+          <div class="kv-1col">
+          ${q.projectName ? `<div class="kv-row"><span class="k">اسم المشروع</span><span class="v">${q.projectName}</span></div>` : ""}
           <div class="kv-row"><span class="k">تاريخ العرض</span><span class="v">${fmtDate(q.date)}</span></div>
-          <div class="kv-row"><span class="k">الموقع</span><span class="v">${locationDisplay(q.location)}</span></div>
+          ${q.location && String(q.location).trim() ? `<div class="kv-row"><span class="k">الموقع</span><span class="v">${locationDisplay(q.location)}</span></div>` : ""}
           </div>
         </div>
       </div>
@@ -1441,6 +1441,13 @@ function bindQuoteViewEvents(el, q, quotes, catalog) {
   Object.keys(clientFieldMap).forEach(inputId => {
     const inp = document.getElementById(inputId);
     if (!inp) return;
+    // حقل يتمدد مع النص حتى يظهر كاملاً بدون إخفاء (Enter لا يضيف سطراً)
+    const fit = () => { inp.style.height = "auto"; inp.style.height = inp.scrollHeight + "px"; };
+    inp.addEventListener("input", fit);
+    // الحقل الفارغ يظهر على الشاشة للتعبئة فقط، ويُخفى من العرض المطبوع للعميل
+    inp.addEventListener("input", () => { if (inputId !== "vc_name") inp.closest(".kv-row").classList.toggle("kv-empty", !inp.value.trim()); });
+    inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); inp.blur(); } });
+    requestAnimationFrame(fit);
     inp.onchange = () => {
       const field = clientFieldMap[inputId];
       if (field === "name" && !inp.value.trim()) { toast("اسم العميل مطلوب"); inp.value = q.client.name; return; }

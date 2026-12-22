@@ -856,6 +856,27 @@ table.data-table tr:hover td { background: #fafcff; }
 .quote-info-card .kv-row .k, .quote-info-card .kv-row .v { font-size: 12px; }
 .quote-info-card .kv-row .kv-input { font-size: 12px; padding: 1px 5px; margin-inline-start: 6px; }
 @media (max-width: 700px) { .kv-2col { grid-template-columns: 1fr; } }
+/* بيانات العميل والمشروع: نصفان متساويان بينهما فاصل، وكل القيم ظاهرة كاملة (تلتف بدل أن تُقص) */
+.quote-info-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 0; }
+.quote-info-grid > div { min-width: 0; padding: 0 16px; }
+.quote-info-grid > div:first-child { padding-inline-start: 0; border-inline-end: 1px solid var(--border); }
+.quote-info-grid > div:last-child { padding-inline-end: 0; }
+.kv-1col { display: grid; grid-template-columns: 1fr; }
+.quote-info-card .kv-row { justify-content: flex-start; gap: 8px; align-items: flex-start; }
+.quote-info-card .kv-row .k { flex: 0 0 auto; min-width: 74px; white-space: nowrap; padding-top: 1px; }
+.quote-info-card .kv-row .v { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.quote-info-card .kv-row .kv-input { margin-inline-start: 0; }
+.kv-row textarea.kv-wrap { resize: none; overflow: hidden; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; field-sizing: content; min-height: 0; height: auto; display: block; }
+@media (max-width: 560px) {
+  .quote-info-grid { grid-template-columns: 1fr; }
+  .quote-info-grid > div { padding: 0; border: none !important; }
+}
+@media print {
+  .quote-info-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
+  .quote-info-grid > div { padding: 0 12px !important; }
+  .quote-info-grid > div:first-child { padding-inline-start: 0 !important; border-inline-end: 1px solid #ccc !important; }
+  .quote-info-grid > div:last-child { padding-inline-end: 0 !important; }
+}
 
 /* شعار LAND CODE في الجهة اليسرى لبطاقة بيانات الشركة */
 .quote-landcode-logo { height: 60px; width: auto; margin-inline-start: auto; flex-shrink: 0; object-fit: contain; }
@@ -880,3 +901,7 @@ table.data-table tr:hover td { background: #fafcff; }
 .spec-group input, .spec-group textarea { border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; font-family: inherit; font-size: 13.5px; background: var(--surface); color: inherit; }
 .spec-group textarea { resize: vertical; }
 .spec-group input:focus, .spec-group textarea:focus { border-color: var(--primary); outline: none; }
+
+/* بيانات العميل غير المذكورة: باهتة على الشاشة للتعبئة، ومخفية تماماً في الطباعة */
+.quote-info-card .kv-row.kv-empty { opacity: .55; }
+@media print { .quote-info-card .kv-row.kv-empty { display: none !important; } }
