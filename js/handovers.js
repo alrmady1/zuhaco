@@ -198,6 +198,10 @@ function renderHandoverEditor(el) {
           </div>
           <div class="field"><label>تاريخ التوقيع / الاستلام</label><input type="date" id="ho_signed" value="${h.signedDate || ""}"></div>
         </div>
+        <label class="chk" style="margin-bottom:8px"><input type="checkbox" id="ho_showCodes" ${h.showCodes !== false ? "checked" : ""}> إظهار رموز الاعتماد (A / B / C / D) في الطباعة</label>
+        <div class="field" ${h.showCodes === false ? 'style="display:none"' : ""}><label>نتيجة الاستلام (رمز الاعتماد)</label>
+          <select id="ho_result"><option value="">— تُترك للاستشاري ليحددها بخط اليد —</option>${HANDOVER_RESULT_CODES.map(r => `<option value="${r.key}" ${h.resultCode === r.key ? "selected" : ""}>${r.key} — ${r.label}</option>`).join("")}</select>
+        </div>
         <label style="font-size:12.5px;font-weight:700;display:block;margin-bottom:6px">رفع النسخة الموقّعة من الاستشاري (صورة أو PDF)</label>
         <input type="file" id="ho_signedFile" accept="image/*,.pdf,application/pdf">
         <div style="margin-top:8px">${h.signedCopy ? fileChip(h.signedCopy, "data-rmhosigned") : ""}</div>
@@ -249,6 +253,17 @@ function renderHandoverEditor(el) {
       h.number = (pp.code ? pp.code + "-" : "") + "IR-" + m[1];
       persist(); rerender();
     }
+  };
+  el.querySelector("#ho_showCodes").onchange = (e) => {
+    if (e.target.checked) delete h.showCodes; else h.showCodes = false;
+    persist(); rerender();
+  };
+  el.querySelector("#ho_result").onchange = (e) => {
+    h.resultCode = e.target.value;
+    if (h.resultCode === "D") h.status = "rejected";
+    else if (h.resultCode === "A" || h.resultCode === "B") { h.status = "accepted"; if (!h.signedDate) h.signedDate = todayISO(); }
+    else if (h.resultCode === "C") h.status = "rejected";
+    persist(); rerender();
   };
   const bindLogo = (inputId, field, label) => {
     el.querySelector(inputId).onchange = async (e) => {
@@ -360,6 +375,7 @@ function handoverSheetHtml(h, p, client, copyLabel, planImages, logos) {
   const generalNotes = h.notes ? `<div class="ir-note-line">${escHtml(h.notes).replace(/\n/g, "<br>")}</div>` : "";
   const noteCount = (itemNotes ? items.filter(it => it.note).length : 0) + (h.notes ? String(h.notes).split("\n").length : 0);
   const engName = (n) => escHtml(String(n || "").replace(/^\s*(م\.|م\/|مهندس\/?|المهندس)\s*/, ""));
+  const resBox = (k) => `<div class="ir-res-letter ${h.resultCode === k ? "on" : ""}">${k}</div>`;
 
   return `
     <div class="ir-sheet">
@@ -402,6 +418,13 @@ function handoverSheetHtml(h, p, client, copyLabel, planImages, logos) {
         <div class="ir-box-head"><div class="ir-head">ملاحظات الإستلام</div></div>
         <div class="ir-box-body ir-notes">${itemNotes}${generalNotes}${dots(Math.max(2, 8 - noteCount))}</div>
       </div>
+
+      ${h.showCodes === false ? "" : `<div class="ir-result">
+        <div class="ir-res"><span>معتمد</span>${resBox("A")}</div>
+        <div class="ir-res"><span>معتمد مع وجود ملاحظات<br><small>يمكن للعمل أن يستمر</small></span>${resBox("B")}</div>
+        <div class="ir-res"><span>معتمد مع ملاحظات<br><small>بعد التقديم مرة أخرى</small></span>${resBox("C")}</div>
+        <div class="ir-res"><span>مرفوض</span>${resBox("D")}</div>
+      </div>`}
 
       <table class="ir-tbl ir-signs">
         <tr><th class="ir-k">إعتماد الإستشاري:<br><span class="ir-muted">مهندس/ ${engName(h.consultantName)}</span></th><td>التوقيع:</td><td style="width:28%">التاريخ: ${h.signedDate ? fmtDate(h.signedDate) : ""}</td></tr>
