@@ -948,3 +948,38 @@ table.data-table tr:hover td { background: #fafcff; }
 .ho-item textarea, .ho-item input, .ho-item select { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-family: inherit; font-size: 13.5px; background: var(--surface); color: inherit; }
 .ho-item select { padding: 7px 10px; }
 .ho-item textarea { resize: vertical; line-height: 1.7; }
+
+/* ===== نموذج I.R. المطبوع (طلب استلام أعمال موقع) ===== */
+.ir-sheet { direction: rtl; color: #000; font-size: 12px; position: relative; }
+.ir-copy { position: absolute; top: 0; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 10px; font-weight: 700; border: 1px solid #555; border-radius: 4px; padding: 1px 7px; }
+.ir-logos { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 16px 0 8px; }
+.ir-logo { width: 150px; height: 58px; display: flex; align-items: center; justify-content: center; }
+.ir-logo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.ir-logo span { width: 100%; height: 100%; border: 1px dashed #aaa; display: flex; align-items: center; justify-content: center; color: #999; font-size: 11px; }
+.ir-title { text-align: center; font-size: 17px; font-weight: 800; margin: 6px 0 10px; text-decoration: underline; text-underline-offset: 4px; }
+.ir-tbl { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+.ir-tbl th, .ir-tbl td { border: 1px solid #000; padding: 5px 8px; text-align: right; vertical-align: middle; font-weight: 500; }
+.ir-tbl th.ir-k { font-weight: 800; width: 15%; white-space: nowrap; background: #fff; }
+.ir-strong { font-weight: 800 !important; font-size: 12.5px; }
+.ir-muted { color: #555; font-weight: 500; font-size: 11px; }
+.ir-box { border: 1px solid #000; margin-bottom: 8px; break-inside: avoid; page-break-inside: avoid; }
+.ir-box-head { display: flex; border-bottom: 1px solid #000; }
+.ir-head { font-weight: 800; padding: 5px 8px; text-decoration: underline; text-underline-offset: 3px; }
+.ir-item-no { flex: 0 0 72px; border-inline-start: 0; border-inline-end: 1px solid #000; padding: 5px 8px; text-align: center; font-weight: 800; }
+.ir-box-head .ir-item-no { text-align: right; }
+.ir-item-row { display: flex; align-items: stretch; }
+.ir-item-text { flex: 1; padding: 5px 10px; line-height: 1.8; border-bottom: 1px dotted #888; }
+.ir-fill .ir-item-text { border-bottom: none; padding-top: 0; }
+.ir-tag { font-size: 10.5px; font-weight: 700; border: 1px solid #555; border-radius: 3px; padding: 0 5px; margin-inline-start: 6px; }
+.ir-dots { border-bottom: 1px dotted #888; height: 22px; }
+.ir-notes { padding: 2px 10px 6px; }
+.ir-note-line { border-bottom: 1px dotted #888; line-height: 1.8; padding: 3px 0; }
+.ir-attach { font-size: 11.5px; font-weight: 700; margin: -4px 0 8px; }
+.ir-result { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid #000; margin-bottom: 8px; break-inside: avoid; }
+.ir-res { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; border-inline-end: 1px solid #000; font-weight: 700; font-size: 11.5px; line-height: 1.4; }
+.ir-res:last-child { border-inline-end: none; }
+.ir-res small { font-weight: 500; font-size: 10px; }
+.ir-res-letter { flex: 0 0 34px; height: 34px; border: 1.5px solid #000; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 900; font-family: Arial, sans-serif; }
+.ir-res-letter.on { background: #000; color: #fff; }
+.ir-signs td { height: 42px; vertical-align: top; }
+.ir-signs th.ir-k { width: 30%; line-height: 1.6; }

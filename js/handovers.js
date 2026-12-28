@@ -31,9 +31,18 @@ function projectHandovers(projectId) {
 }
 function handoverStatusInfo(key) { return HANDOVER_STATUSES.find(s => s.key === key) || HANDOVER_STATUSES[0]; }
 function nextHandoverNumber(projectId) {
-  const nums = getHandovers().filter(h => h.projectId === projectId).map(h => parseInt(String(h.number || "").replace(/\D/g, ""), 10) || 0);
-  return "HO-" + String(Math.max(0, ...nums) + 1).padStart(3, "0");
+  const p = dbGet("projects", []).find(x => x.id === projectId) || {};
+  const nums = getHandovers().filter(h => h.projectId === projectId).map(h => { const m = String(h.number || "").match(/(\d+)\s*$/); return m ? parseInt(m[1], 10) : 0; });
+  const seq = String(Math.max(0, ...nums) + 1).padStart(4, "0");
+  return (p.code ? String(p.code).trim() + "-" : "") + "IR-" + seq;
 }
+// رموز نتيجة الاستلام حسب نموذج I.R.
+const HANDOVER_RESULT_CODES = [
+  { key: "A", label: "معتمد" },
+  { key: "B", label: "معتمد مع وجود ملاحظات — يمكن للعمل أن يستمر" },
+  { key: "C", label: "معتمد مع ملاحظات — بعد التقديم مرة أخرى" },
+  { key: "D", label: "مرفوض" },
+];
 function handoverItemLines(h) { return (h.items || []).filter(it => String(it.text || "").trim()); }
 
 /* ---------- بطاقة أوراق الاستلام داخل صفحة المشروع ---------- */
@@ -129,7 +138,20 @@ function renderHandoverEditor(el) {
         <div class="field"><label>اسم الاستشاري / المهندس المشرف</label><input id="ho_cname" value="${escHtml(h.consultantName || "")}"></div>
         <div class="field"><label>المكتب الاستشاري</label><input id="ho_coffice" value="${escHtml(h.consultantOffice || "")}"></div>
         <div class="field"><label>تاريخ الطلب</label><input type="date" id="ho_date" value="${h.date || ""}"></div>
-        <div class="field"><label>رقم الورقة</label><input id="ho_number" value="${escHtml(h.number || "")}"></div>
+        <div class="field"><label>كود الطلب</label><input id="ho_number" value="${escHtml(h.number || "")}" placeholder="XXX-213-IR-0001"></div>
+        <div class="field"><label>كود المشروع (يُحفظ للمشروع)</label><input id="ho_pcode" value="${escHtml(p.code || "")}" placeholder="مثال: ZH-213"></div>
+        <div class="field"><label>مدير المشروع (المقاول)</label><input id="ho_cmanager" value="${escHtml(h.contractorManager || "")}"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>الشعارات في رأس النموذج</h3>
+      <div class="hint" style="margin-bottom:8px">شعار المقاول يؤخذ من إعدادات الشركة. شعارا المالك والاستشاري يُحفظان للمشروع ويظهران في كل أوراق الاستلام.</div>
+      <div class="grid cols-2">
+        <div class="field"><label>شعار المالك</label><input type="file" id="ho_ownerLogo" accept="image/*">
+          <div style="margin-top:6px">${p.ownerLogo ? fileChip(p.ownerLogo, "data-rmlogo=\"ownerLogo\"") : ""}</div></div>
+        <div class="field"><label>شعار الاستشاري</label><input type="file" id="ho_consLogo" accept="image/*">
+          <div style="margin-top:6px">${p.consultantLogo ? fileChip(p.consultantLogo, "data-rmlogo=\"consultantLogo\"") : ""}</div></div>
       </div>
     </div>
 
@@ -176,6 +198,9 @@ function renderHandoverEditor(el) {
           </div>
           <div class="field"><label>تاريخ التوقيع / الاستلام</label><input type="date" id="ho_signed" value="${h.signedDate || ""}"></div>
         </div>
+        <div class="field"><label>نتيجة الاستلام (رمز الاعتماد)</label>
+          <select id="ho_result"><option value="">— تُترك للاستشاري ليحددها بخط اليد —</option>${HANDOVER_RESULT_CODES.map(r => `<option value="${r.key}" ${h.resultCode === r.key ? "selected" : ""}>${r.key} — ${r.label}</option>`).join("")}</select>
+        </div>
         <label style="font-size:12.5px;font-weight:700;display:block;margin-bottom:6px">رفع النسخة الموقّعة من الاستشاري (صورة أو PDF)</label>
         <input type="file" id="ho_signedFile" accept="image/*,.pdf,application/pdf">
         <div style="margin-top:8px">${h.signedCopy ? fileChip(h.signedCopy, "data-rmhosigned") : ""}</div>
@@ -212,6 +237,54 @@ function renderHandoverEditor(el) {
   bindText("#ho_cname", "consultantName");
   bindText("#ho_coffice", "consultantOffice");
   bindText("#ho_number", "number");
+  bindText("#ho_cmanager", "contractorManager");
+  el.querySelector("#ho_pcode").onchange = (e) => {
+    const projects = dbGet("projects", []);
+    const pp = projects.find(x => x.id === p.id);
+    if (!pp) return;
+    const old = String(pp.code || "").trim();
+    pp.code = e.target.value.trim();
+    p.code = pp.code;
+    dbSet("projects", projects);
+    // تحديث كود الطلب إن كان بالصيغة التلقائية
+    const m = String(h.number || "").match(/IR-(\d+)\s*$/);
+    if (m && (!old || String(h.number).indexOf(old + "-") === 0 || String(h.number).indexOf("IR-") === 0)) {
+      h.number = (pp.code ? pp.code + "-" : "") + "IR-" + m[1];
+      persist(); rerender();
+    }
+  };
+  el.querySelector("#ho_result").onchange = (e) => {
+    h.resultCode = e.target.value;
+    if (h.resultCode === "D") h.status = "rejected";
+    else if (h.resultCode === "A" || h.resultCode === "B") { h.status = "accepted"; if (!h.signedDate) h.signedDate = todayISO(); }
+    else if (h.resultCode === "C") h.status = "rejected";
+    persist(); rerender();
+  };
+  const bindLogo = (inputId, field, label) => {
+    el.querySelector(inputId).onchange = async (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const url = await fileToAttachmentURL(f);
+      if (!url) return;
+      const projects = dbGet("projects", []);
+      const pp = projects.find(x => x.id === p.id);
+      if (!pp) return;
+      pp[field] = { name: f.name, type: f.type, url };
+      dbSet("projects", projects);
+      toast("تم حفظ " + label);
+      rerender();
+    };
+  };
+  bindLogo("#ho_ownerLogo", "ownerLogo", "شعار المالك");
+  bindLogo("#ho_consLogo", "consultantLogo", "شعار الاستشاري");
+  el.querySelectorAll("[data-rmlogo]").forEach(x => x.onclick = () => {
+    const projects = dbGet("projects", []);
+    const pp = projects.find(y => y.id === p.id);
+    if (!pp) return;
+    pp[x.dataset.rmlogo] = null;
+    dbSet("projects", projects);
+    rerender();
+  });
   bindText("#ho_notes", "notes");
   el.querySelector("#ho_date").onchange = (e) => { h.date = e.target.value; persist(); };
   el.querySelector("#ho_signed").onchange = (e) => { h.signedDate = e.target.value; persist(); };
@@ -278,68 +351,80 @@ function renderHandoverEditor(el) {
   if (rmSigned) rmSigned.onclick = () => { if (!confirm("إزالة النسخة الموقّعة؟")) return; h.signedCopy = null; persist(); rerender(); };
 }
 
-/* ---------- شكل ورقة الاستلام المطبوعة ---------- */
-function handoverSheetHtml(h, p, client, copyLabel, planImages) {
+/* ---------- شكل ورقة الاستلام المطبوعة — نموذج I.R. (Inspection Request) ---------- */
+function handoverSheetHtml(h, p, client, copyLabel, planImages, logos) {
   const items = handoverItemLines(h);
-  const box = (on) => `<span class="ho-box">${on ? "✓" : ""}</span>`;
-  const blankLines = (n) => Array.from({ length: n }, () => `<div class="ho-line"></div>`).join("");
-  const pdfPlans = (h.plans || []).filter(f => !String(f.type || "").startsWith("image/"));
-  const row = (k, v) => v ? `<tr><th>${k}</th><td>${v}</td></tr>` : "";
+  const company = getCompanyProfile();
+  const dots = (n) => Array.from({ length: Math.max(0, n) }, () => `<div class="ir-dots"></div>`).join("");
+  const logoBox = (src, label) => `<div class="ir-logo">${src ? `<img src="${src}" alt="">` : `<span>${label}</span>`}</div>`;
+  const loc = p.location ? (/^https?:\/\//i.test(p.location) ? "" : escHtml(p.location)) : "";
+  const area = [loc, escHtml(h.area || "")].filter(Boolean).join(" — ");
+
+  // تفاصيل البنود: رقم البند يمين، والوصف بجانبه، ثم أسطر منقطة تكمل الصندوق
+  const itemRows = items.map((it, i) => `
+    <div class="ir-item-row">
+      <div class="ir-item-no">${i + 1}</div>
+      <div class="ir-item-text">${escHtml(it.text).replace(/\n/g, "<br>")}${it.status === "done" ? ` <span class="ir-tag">✓ تم</span>` : it.status === "notdone" ? ` <span class="ir-tag">✗ لم يتم</span>` : ""}</div>
+    </div>`).join("");
+  const itemNotes = items.map((it, i) => it.note ? `<div class="ir-note-line">البند ${i + 1}: ${escHtml(it.note)}</div>` : "").join("");
+  const generalNotes = h.notes ? `<div class="ir-note-line">${escHtml(h.notes).replace(/\n/g, "<br>")}</div>` : "";
+  const noteCount = (itemNotes ? items.filter(it => it.note).length : 0) + (h.notes ? String(h.notes).split("\n").length : 0);
+  const engName = (n) => escHtml(String(n || "").replace(/^\s*(م\.|م\/|مهندس\/?|المهندس)\s*/, ""));
+  const resBox = (k) => `<div class="ir-res-letter ${h.resultCode === k ? "on" : ""}">${k}</div>`;
+
   return `
-    <div class="ho-sheet">
-      ${companyHeaderHtml()}
-      <div class="ho-title-row">
-        <h2>طلب استلام أعمال</h2>
-        <div class="ho-copy">${copyLabel}</div>
+    <div class="ir-sheet">
+      <div class="ir-copy">${copyLabel}</div>
+      <div class="ir-logos">
+        ${logoBox(logos.consultant, "شعار الاستشاري")}
+        ${logoBox(logos.owner, "شعار المالك")}
+        ${logoBox(logos.contractor, "شعار المقاول")}
       </div>
-      <table class="ho-info">
-        <tr><th>رقم الطلب</th><td>${escHtml(h.number || "")}</td><th>التاريخ</th><td>${fmtDate(h.date)}</td></tr>
-        <tr><th>المشروع</th><td>${escHtml(p.name || "")}</td><th>المالك</th><td>${escHtml(client ? client.name : (p.client || "-"))}</td></tr>
-        ${(h.consultantName || h.consultantOffice) ? `<tr><th>الاستشاري</th><td>${escHtml(h.consultantName || "-")}</td><th>المكتب</th><td>${escHtml(h.consultantOffice || "-")}</td></tr>` : ""}
-      </table>
-      ${(h.subject || h.area) ? `<table class="ho-info" style="margin-top:-1px">${row("موضوع الاستلام", escHtml(h.subject || ""))}${row("الموقع / المرحلة", escHtml(h.area || ""))}</table>` : ""}
+      <h2 class="ir-title">نموذج إستلام أعمال موقع <span dir="ltr">[I.R. – INSPECTION REQUEST]</span></h2>
 
-      <p class="ho-intro">نأمل التكرم باستلام الأعمال الموضحة أدناه${(h.plans || []).length ? " حسب المخطط المرفق" : ""}، وإفادتنا بملاحظاتكم إن وجدت.</p>
-
-      <table class="ho-items-table">
-        <thead><tr><th style="width:34px">#</th><th>البند / المهمة</th><th style="width:44px">تم</th><th style="width:52px">لم يتم</th><th style="width:34%">ملاحظات الاستشاري</th></tr></thead>
-        <tbody>
-          ${items.map((it, i) => `<tr>
-            <td class="c">${i + 1}</td>
-            <td>${escHtml(it.text).replace(/\n/g, "<br>")}</td>
-            <td class="c">${box(it.status === "done")}</td>
-            <td class="c">${box(it.status === "notdone")}</td>
-            <td>${escHtml(it.note || "")}</td>
-          </tr>`).join("")}
-        </tbody>
+      <table class="ir-tbl">
+        <tr>
+          <th class="ir-k">كود الطلب:</th><td class="ir-strong" dir="ltr" style="text-align:right">${escHtml(h.number || "")}</td>
+          <th class="ir-k">التاريخ :</th><td class="ir-strong">${fmtDate(h.date)}</td>
+        </tr>
       </table>
 
-      ${(h.plans || []).length ? `<div class="ho-attach">المرفقات: ${(h.plans || []).map(f => escHtml(f.name || "مخطط")).join("، ")}${pdfPlans.length ? "" : " (مرفقة بالصفحة التالية)"}</div>` : ""}
+      <table class="ir-tbl">
+        <tr><th class="ir-k">اسم المشروع</th><td>${escHtml(p.name || "")}</td><th class="ir-k">كود المشروع</th><td class="ir-strong" dir="ltr" style="text-align:right">${escHtml(p.code || "")}</td></tr>
+        <tr><th class="ir-k">موقع المشروع</th><td colspan="3">${area}</td></tr>
+        <tr><th class="ir-k">المالك</th><td>${escHtml(client ? client.name : (p.client || ""))}</td><th class="ir-k">المقاول</th><td>${escHtml(company.name || "")}</td></tr>
+      </table>
 
-      <div class="ho-notes">
-        <div class="ho-notes-title">ملاحظات عامة:</div>
-        ${h.notes ? `<div class="ho-notes-text">${escHtml(h.notes).replace(/\n/g, "<br>")}</div>${blankLines(1)}` : blankLines(3)}
-      </div>
+      <table class="ir-tbl">
+        <tr><th class="ir-k">مقدم من:</th><td>${escHtml(company.name || "")} <span class="ir-muted">(المقاول)</span></td><th class="ir-k">موجه إلى:</th><td>${escHtml(h.consultantOffice || "")} <span class="ir-muted">(الاستشاري)</span></td></tr>
+        <tr><th class="ir-k">مدير المشروع:</th><td>${escHtml(h.contractorManager || "")} <span class="ir-muted">(المقاول)</span></td><th class="ir-k">المهندس المشرف:</th><td>${escHtml(h.consultantName || "")} <span class="ir-muted">(الاستشاري)</span></td></tr>
+      </table>
 
-      <div class="ho-result">
-        نتيجة الاستلام: ${box(h.status === "accepted")} مقبول &nbsp;&nbsp; ${box(false)} مقبول مع الملاحظات &nbsp;&nbsp; ${box(h.status === "rejected")} غير مقبول — يعاد الطلب بعد التصحيح
-      </div>
-
-      <div class="ho-signs">
-        <div class="ho-sign">
-          <div class="ho-sign-title">المقاول</div>
-          <div>الاسم: ${escHtml((getCompanyProfile().name) || "")}</div>
-          <div>التوقيع: ....................................</div>
-          <div>التاريخ: ${fmtDate(h.submittedDate || h.date)}</div>
-        </div>
-        <div class="ho-sign">
-          <div class="ho-sign-title">الاستشاري / المهندس المشرف</div>
-          <div>الاسم: ${h.consultantName ? escHtml(h.consultantName) : "...................................."}</div>
-          <div>التوقيع: ....................................</div>
-          <div>التاريخ: ${h.signedDate ? fmtDate(h.signedDate) : "......../......../........"}</div>
-          <div class="ho-stamp">الختم</div>
+      <div class="ir-box">
+        <div class="ir-box-head"><div class="ir-item-no ir-head">رقم البند:</div><div class="ir-head" style="flex:1">تفاصيل البند المراد تسليمه:${h.subject ? ` <span style="font-weight:600">${escHtml(h.subject)}</span>` : ""}</div></div>
+        <div class="ir-box-body">
+          ${itemRows}
+          <div class="ir-item-row ir-fill"><div class="ir-item-no"></div><div class="ir-item-text">${dots(Math.max(2, 9 - items.length))}</div></div>
         </div>
       </div>
+      ${(h.plans || []).length ? `<div class="ir-attach">المرفقات: ${(h.plans || []).map(f => escHtml(f.name || "مخطط")).join("، ")}</div>` : ""}
+
+      <div class="ir-box">
+        <div class="ir-box-head"><div class="ir-head">ملاحظات الإستلام</div></div>
+        <div class="ir-box-body ir-notes">${itemNotes}${generalNotes}${dots(Math.max(2, 8 - noteCount))}</div>
+      </div>
+
+      <div class="ir-result">
+        <div class="ir-res"><span>معتمد</span>${resBox("A")}</div>
+        <div class="ir-res"><span>معتمد مع وجود ملاحظات<br><small>يمكن للعمل أن يستمر</small></span>${resBox("B")}</div>
+        <div class="ir-res"><span>معتمد مع ملاحظات<br><small>بعد التقديم مرة أخرى</small></span>${resBox("C")}</div>
+        <div class="ir-res"><span>مرفوض</span>${resBox("D")}</div>
+      </div>
+
+      <table class="ir-tbl ir-signs">
+        <tr><th class="ir-k">إعتماد الإستشاري:<br><span class="ir-muted">مهندس/ ${engName(h.consultantName)}</span></th><td>التوقيع:</td><td style="width:28%">التاريخ: ${h.signedDate ? fmtDate(h.signedDate) : ""}</td></tr>
+        <tr><th class="ir-k">إستلام المقاول:<br><span class="ir-muted">مهندس/ ${engName(h.contractorManager)}</span></th><td>التوقيع:</td><td>التاريخ:</td></tr>
+      </table>
     </div>
     ${planImages.map(img => `
       <div class="ho-plan-page">
@@ -360,12 +445,15 @@ async function printHandover(h) {
       try { const src = isAttRef(f.url) ? await attLoad(f.url) : f.url; return src ? { name: f.name, src } : null; } catch (e) { return null; }
     }))).filter(Boolean);
   }
+  const loadRef = async (f) => { if (!f || !f.url) return ""; try { return (isAttRef(f.url) ? await attLoad(f.url) : f.url) || ""; } catch (e) { return ""; } };
+  const company = getCompanyProfile();
+  const logos = { contractor: company.logo || "", owner: await loadRef(p.ownerLogo), consultant: await loadRef(p.consultantLogo) };
   const html = `<div class="ho-print">
-    ${handoverSheetHtml(h, p, client, "النسخة الأولى — للاستشاري", planImages)}
+    ${handoverSheetHtml(h, p, client, "النسخة الأولى — للاستشاري", planImages, logos)}
     <div class="ho-page-break"></div>
-    ${handoverSheetHtml(h, p, client, "النسخة الثانية — للمقاول", planImages)}
+    ${handoverSheetHtml(h, p, client, "النسخة الثانية — للمقاول", planImages, logos)}
   </div>`;
   // فك الصور مسبقاً حتى تظهر المخططات في نافذة الطباعة
-  await Promise.all(planImages.map(im => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = im.src; })));
+  await Promise.all(planImages.concat([logos.owner, logos.consultant].filter(Boolean).map(src => ({ src }))).map(im => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = im.src; })));
   printIsolated(html, `طلب استلام ${h.number || ""} - ${p.name || ""}`);
 }
