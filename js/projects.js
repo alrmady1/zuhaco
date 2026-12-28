@@ -2,7 +2,7 @@
    المشاريع
    ========================================================= */
 
-let PROJECTS_VIEW = "list"; // list | builder | detail
+let PROJECTS_VIEW = "list"; // list | builder | detail | extras | handover
 let DRAFT_PROJECT = null;
 let PROJECT_VIEW_ID = null;
 let PROJECT_CLIENT_SEARCH = "";
@@ -432,6 +432,7 @@ function renderProjectExtras(el) {
 function renderProjects(el) {
   if (PROJECTS_VIEW === "builder") return renderProjectBuilder(el);
   if (PROJECTS_VIEW === "extras") return renderProjectExtras(el);
+  if (PROJECTS_VIEW === "handover") return renderHandoverEditor(el);
   if (PROJECTS_VIEW === "detail") return renderProjectDetail(el);
   renderProjectsList(el);
 }
@@ -921,6 +922,8 @@ function renderProjectDetail(el) {
       </div>
     </div>
 
+    ${projectHandoversCardHtml(p)}
+
     <div class="card">
       <h3>المخططات</h3>
       <input type="file" id="pd_plans" multiple accept=".dwg,.dxf,.pdf,application/pdf">
@@ -970,6 +973,7 @@ function renderProjectDetail(el) {
 
   document.getElementById("backList2").onclick = () => { PROJECTS_VIEW = "list"; router(); };
   bindProjectExtras(el, p, persist, () => renderProjectDetail(el));
+  bindProjectHandoversCard(el, p);
 
   // ---- بيانات أساسية (حفظ تلقائي) ----
   document.getElementById("pd_name").onchange = (e) => { p.name = e.target.value.trim() || p.name; persist(); };
