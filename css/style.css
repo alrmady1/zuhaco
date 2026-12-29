@@ -983,3 +983,9 @@ table.data-table tr:hover td { background: #fafcff; }
 .ir-res-letter.on { background: #000; color: #fff; }
 .ir-signs td { height: 42px; vertical-align: top; }
 .ir-signs th.ir-k { width: 30%; line-height: 1.6; }
+
+/* العنوان الوطني للعميل (متطلبات الزكاة والضريبة) */
+.nat-addr { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px 4px; margin-bottom: 12px; background: color-mix(in srgb, var(--primary) 4%, transparent); }
+.nat-addr-head { font-weight: 800; font-size: 13.5px; margin-bottom: 10px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.modal .nat-addr-grid { grid-template-columns: 1fr 1fr; }
+@media (max-width: 520px) { .nat-addr-grid { grid-template-columns: 1fr !important; } }

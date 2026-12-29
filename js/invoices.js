@@ -259,7 +259,7 @@ function openInvoiceIssueModal(opts) {
       const rec = invoiceClientRecord(p.client, p.clientId);
       $("#iv_client").value = rec ? rec.name : (p.client || "");
       $("#iv_vat").value = rec ? (rec.taxNumber || "") : "";
-      $("#iv_addr").value = rec ? (rec.address || "") : "";
+      $("#iv_addr").value = rec ? clientAddressText(rec) : "";
     }
     if (p && projectBase !== null) {
       box.style.display = "";
@@ -306,7 +306,7 @@ function openInvoiceIssueModal(opts) {
   $("#iv_mode").onchange = refreshPreview;
   $("#iv_client").onchange = () => {
     const rec = invoiceClientRecord($("#iv_client").value.trim());
-    if (rec) { $("#iv_vat").value = rec.taxNumber || ""; $("#iv_addr").value = rec.address || ""; }
+    if (rec) { $("#iv_vat").value = rec.taxNumber || ""; $("#iv_addr").value = clientAddressText(rec); }
   };
   applyProject(!!opts.projectId);
 

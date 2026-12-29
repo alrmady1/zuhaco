@@ -16,13 +16,81 @@ function sameClientName(a, b) {
   return (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
 }
 
+/* ---------- العنوان الوطني حسب متطلبات هيئة الزكاة والضريبة والجمارك (فاتورة ضريبية B2B) ---------- */
+const NATIONAL_ADDRESS_FIELDS = [
+  { key: "buildingNo", label: "رقم المبنى", hint: "4 أرقام", pattern: /^\d{4}$/, inputmode: "numeric", maxlength: 4, required: true },
+  { key: "street", label: "اسم الشارع", required: true },
+  { key: "district", label: "الحي", required: true },
+  { key: "city", label: "المدينة", required: true },
+  { key: "postalCode", label: "الرمز البريدي", hint: "5 أرقام", pattern: /^\d{5}$/, inputmode: "numeric", maxlength: 5, required: true },
+  { key: "additionalNo", label: "الرقم الإضافي", hint: "4 أرقام", pattern: /^\d{4}$/, inputmode: "numeric", maxlength: 4 },
+  { key: "unitNo", label: "رقم الوحدة", hint: "اختياري" },
+  { key: "country", label: "الدولة", def: "المملكة العربية السعودية" },
+];
+function toLatinDigits(v) { return String(v || "").replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)); }
+// نص العنوان الوطني الكامل (يُستخدم في الفواتير والمستندات)
+function formatNationalAddress(a) {
+  if (!a) return "";
+  const parts = [];
+  const line1 = [a.buildingNo, a.street].filter(Boolean).join(" ");
+  if (line1) parts.push(line1);
+  if (a.district) parts.push("حي " + String(a.district).replace(/^حي\s+/, ""));
+  const cityLine = [a.city, a.postalCode].filter(Boolean).join(" ") + (a.additionalNo ? " - " + a.additionalNo : "");
+  if (cityLine.trim()) parts.push(cityLine.trim());
+  if (a.unitNo) parts.push("وحدة " + a.unitNo);
+  if (a.country) parts.push(a.country);
+  return parts.join("، ");
+}
+function clientAddressText(c) {
+  if (!c) return "";
+  return (c.nationalAddr && formatNationalAddress(c.nationalAddr)) || c.nationalAddress || c.address || "";
+}
+function clientAddressFieldsHtml(prefix, c) {
+  const a = (c && c.nationalAddr) || {};
+  const legacy = c && !c.nationalAddr && c.nationalAddress ? c.nationalAddress : "";
+  return `
+    <div class="nat-addr" style="grid-column:1 / -1">
+      <div class="nat-addr-head">${svgIcon("pin", 16)} العنوان الوطني <span class="text-muted" style="font-weight:500;font-size:12px">— حسب متطلبات هيئة الزكاة والضريبة والجمارك للفاتورة الضريبية</span></div>
+      ${legacy ? `<div class="hint" style="margin-bottom:8px">العنوان المسجّل سابقاً: <strong>${escHtml(legacy)}</strong> — وزّعه على الخانات أدناه.</div>` : ""}
+      <div class="grid cols-4 nat-addr-grid">
+        ${NATIONAL_ADDRESS_FIELDS.map(f => `
+          <div class="field"><label>${f.label}${f.required ? ` <span style="color:var(--danger)">*</span>` : ""}${f.hint ? ` <span class="text-muted" style="font-weight:500;font-size:11px">(${f.hint})</span>` : ""}</label>
+            <input id="${prefix}_na_${f.key}" value="${escHtml(a[f.key] != null ? a[f.key] : (f.def || ""))}" ${f.inputmode ? `inputmode="${f.inputmode}" dir="ltr" style="text-align:right"` : ""} ${f.maxlength ? `maxlength="${f.maxlength}"` : ""}></div>`).join("")}
+      </div>
+    </div>`;
+}
+// يقرأ العنوان من النموذج ويتحقق من صيغته؛ يُرجع { addr, error }
+function readClientAddress(root, prefix) {
+  const get = (k) => { const el = root.querySelector(`#${prefix}_na_${k}`); return el ? toLatinDigits(el.value).trim() : null; };
+  if (get("street") === null) return { addr: undefined };
+  const addr = {};
+  NATIONAL_ADDRESS_FIELDS.forEach(f => { addr[f.key] = get(f.key) || ""; });
+  const filled = NATIONAL_ADDRESS_FIELDS.some(f => f.key !== "country" && addr[f.key]);
+  if (!filled) return { addr: null };
+  for (const f of NATIONAL_ADDRESS_FIELDS) {
+    if (f.pattern && addr[f.key] && !f.pattern.test(addr[f.key])) return { error: `${f.label} يجب أن يكون ${f.hint}` };
+  }
+  const missing = NATIONAL_ADDRESS_FIELDS.filter(f => f.required && !addr[f.key]).map(f => f.label);
+  if (missing.length) return { error: "أكمل العنوان الوطني: " + missing.join("، ") };
+  return { addr };
+}
+function validateClientTaxNumber(root, prefix) {
+  const el = root.querySelector(`#${prefix}_tax`);
+  if (!el) return null;
+  const v = toLatinDigits(el.value).trim();
+  el.value = v;
+  if (v && !/^3\d{13}3$/.test(v)) return "الرقم الضريبي يجب أن يكون 15 رقماً يبدأ وينتهي بالرقم 3";
+  return null;
+}
+
 // حقول إضافية حسب تصنيف العميل: الرقم الضريبي + العنوان الوطني لغير الأفراد، وبيانات الشخص المسؤول للشركات فقط
 function clientExtraFieldsHtml(prefix, c, type) {
   let html = "";
   if (type !== "فرد") {
     html += `
-      <div class="field"><label>الرقم الضريبي</label><input id="${prefix}_tax" value="${c ? (c.taxNumber || "") : ""}"></div>
-      <div class="field"><label>العنوان الوطني</label><input id="${prefix}_nationalAddress" value="${c ? (c.nationalAddress || "") : ""}"></div>
+      <div class="field"><label>الرقم الضريبي <span class="text-muted" style="font-weight:500;font-size:11px">(15 رقماً يبدأ وينتهي بـ 3)</span></label><input id="${prefix}_tax" inputmode="numeric" maxlength="15" dir="ltr" style="text-align:right" value="${c ? (c.taxNumber || "") : ""}"></div>
+      <div class="field"><label>رقم السجل التجاري</label><input id="${prefix}_cr" inputmode="numeric" dir="ltr" style="text-align:right" value="${c ? escHtml(c.crNumber || "") : ""}"></div>
+      ${clientAddressFieldsHtml(prefix, c)}
     `;
   }
   if (type === "شركة") {
@@ -165,8 +233,12 @@ function openNewClientModal(onSaved, existingClient) {
   ov.querySelector("#nc_save").onclick = () => {
     const name = ov.querySelector("#nc_name").value.trim();
     if (!name) { toast("يرجى إدخال اسم العميل"); return; }
+    const taxErr = validateClientTaxNumber(ov, "nc");
+    if (taxErr) { toast(taxErr); return; }
+    const addrRes = readClientAddress(ov, "nc");
+    if (addrRes.error) { toast(addrRes.error); return; }
     const taxInput = ov.querySelector("#nc_tax");
-    const natAddrInput = ov.querySelector("#nc_nationalAddress");
+    const crInput = ov.querySelector("#nc_cr");
     const contactNameInput = ov.querySelector("#nc_contactName");
     const contactTitleInput = ov.querySelector("#nc_contactTitle");
     const contactPhoneInput = ov.querySelector("#nc_contactPhone");
@@ -178,7 +250,9 @@ function openNewClientModal(onSaved, existingClient) {
       email: ov.querySelector("#nc_email").value.trim(),
       district: ov.querySelector("#nc_district").value,
       taxNumber: taxInput ? taxInput.value.trim() : "",
-      nationalAddress: natAddrInput ? natAddrInput.value.trim() : "",
+      crNumber: crInput ? toLatinDigits(crInput.value).trim() : "",
+      nationalAddr: addrRes.addr || null,
+      nationalAddress: addrRes.addr ? formatNationalAddress(addrRes.addr) : (addrRes.addr === undefined || !isEdit ? "" : (existingClient.nationalAddr ? "" : existingClient.nationalAddress || "")),
       contactPersonName: contactNameInput ? contactNameInput.value.trim() : "",
       contactPersonTitle: contactTitleInput ? contactTitleInput.value.trim() : "",
       contactPersonPhone: contactPhoneInput ? contactPhoneInput.value.trim() : "",
@@ -313,8 +387,12 @@ function renderClientDetail(el) {
   document.getElementById("ec_save").onclick = () => {
     const name = document.getElementById("ec_name").value.trim();
     if (!name) { toast("يرجى إدخال اسم العميل"); return; }
+    const taxErr = validateClientTaxNumber(document, "ec");
+    if (taxErr) { toast(taxErr); return; }
+    const addrRes = readClientAddress(document, "ec");
+    if (addrRes.error) { toast(addrRes.error); return; }
     const ecTax = document.getElementById("ec_tax");
-    const ecNatAddr = document.getElementById("ec_nationalAddress");
+    const ecCr = document.getElementById("ec_cr");
     const ecContactName = document.getElementById("ec_contactName");
     const ecContactTitle = document.getElementById("ec_contactTitle");
     const ecContactPhone = document.getElementById("ec_contactPhone");
@@ -326,7 +404,10 @@ function renderClientDetail(el) {
     target.email = document.getElementById("ec_email").value.trim();
     target.district = document.getElementById("ec_district").value;
     target.taxNumber = ecTax ? ecTax.value.trim() : "";
-    target.nationalAddress = ecNatAddr ? ecNatAddr.value.trim() : "";
+    target.crNumber = ecCr ? toLatinDigits(ecCr.value).trim() : "";
+    if (addrRes.addr === undefined) { target.nationalAddr = null; target.nationalAddress = ""; } // فرد: لا عنوان وطني
+    else if (addrRes.addr) { target.nationalAddr = addrRes.addr; target.nationalAddress = formatNationalAddress(addrRes.addr); }
+    else { target.nationalAddr = null; if (!target.nationalAddress || c.nationalAddr) target.nationalAddress = ""; }
     target.contactPersonName = ecContactName ? ecContactName.value.trim() : "";
     target.contactPersonTitle = ecContactTitle ? ecContactTitle.value.trim() : "";
     target.contactPersonPhone = ecContactPhone ? ecContactPhone.value.trim() : "";
