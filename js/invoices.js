@@ -40,6 +40,47 @@ function getInvoices() {
   return dbGet("accProjects", []).filter(e => e.type === INVOICE_TYPE);
 }
 
+/* ---------- مسودات الفواتير: تُحفظ منفصلة (لا تدخل المحاسبة ولا يُحجز لها رقم) لإعادة طباعتها أو إصدارها لاحقاً ---------- */
+function getInvoiceDrafts() { return dbGet("invoiceDrafts", []); }
+function draftAmounts(d) {
+  const entered = Number(d.amount) || 0;
+  if (d.mode === "incl") { const total = round2(entered), base = round2(total / (1 + VAT_RATE)); return { base, vat: round2(total - base), total }; }
+  const base = round2(entered), vat = round2(base * VAT_RATE); return { base, vat, total: round2(base + vat) };
+}
+// يحوّل المسودة إلى شكل فاتورة للعرض والطباعة فقط
+function draftToInvoice(d) {
+  const c = getCompanyProfile();
+  const a = draftAmounts(d);
+  const p = d.projectId ? dbGet("projects", []).find(x => x.id === d.projectId) : null;
+  return {
+    id: d.id, isDraft: true, projectId: d.projectId || "", projectName: p ? p.name : (d.projectName || ""),
+    invoiceKind: d.vat ? "standard" : "simplified", client: d.client, taxNumber: d.vat, buyerAddress: d.addr,
+    description: d.desc, notes: d.notes, amountBeforeTax: a.base, vatAmount: a.vat, amount: a.total,
+    invoiceNumber: "مسودة", date: d.date || todayISO(),
+    seller: { name: c.name || "", vatNumber: c.taxNumber || "", address: c.address || "", crNumber: c.crNumber || "" },
+  };
+}
+function openInvoiceDraftView(id, onChanged) {
+  const d = getInvoiceDrafts().find(x => x.id === id);
+  if (!d) return;
+  const inv = draftToInvoice(d);
+  const canAdd = hasPermission((getCurrentUser() || {}).role, "invoices_add");
+  const ov = openModalShell(`
+    <div class="modal-head"><h3>مسودة فاتورة — ${escHtml(d.client || "بدون عميل")}</h3><button class="modal-close" id="mClose">×</button></div>
+    <div class="hint" style="margin-bottom:8px">مسودة محفوظة ${d.savedAt ? "بتاريخ " + fmtDate(d.savedAt.slice(0, 10)) : ""}${d.savedBy ? " — " + escHtml(d.savedBy) : ""}. تُطبع بعلامة «مسودة» وبدون رقم فاتورة أو رمز QR، ولا تُعتبر فاتورة ضريبية حتى تُصدر.</div>
+    <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px;max-height:60vh;overflow:auto;color:#111">${invoiceHtml(inv)}</div>
+    <div class="flex gap wrap">
+      <button class="btn primary" id="dvPrint">${svgIcon("printer")} طباعة المسودة</button>
+      ${canAdd ? `<button class="btn" id="dvEdit">${ICON_EDIT} تعديل / إصدار</button>` : ""}
+      <button class="btn" id="dvClose">إغلاق</button>
+    </div>`, true);
+  ov.querySelector("#mClose").onclick = closeModal;
+  ov.querySelector("#dvClose").onclick = closeModal;
+  ov.querySelector("#dvPrint").onclick = () => printIsolated(invoiceHtml(inv), "مسودة فاتورة" + (d.client ? " - " + d.client : ""));
+  const ed = ov.querySelector("#dvEdit");
+  if (ed) ed.onclick = () => { closeModal(); openInvoiceIssueModal({ draftId: d.id, onSaved: onChanged }); };
+}
+
 function nextInvoiceNumber() {
   const nums = getInvoices().map(i => parseInt(String(i.invoiceNumber || "").replace(/\D/g, ""), 10) || 0);
   return "INV-" + (Math.max(2000, ...nums) + 1);
@@ -105,7 +146,7 @@ function invoiceHtml(inv) {
   const titleEn = simplified ? "Simplified Tax Invoice" : "Tax Invoice";
   const issued = inv.issuedAt ? new Date(inv.issuedAt) : null;
   const timeTxt = issued && !isNaN(issued) ? issued.toLocaleTimeString("ar-SA", { hour: "2-digit", minute: "2-digit" }) : "";
-  const qrSvg = invoiceQrSvg(invoiceQrFor(inv));
+  const qrSvg = inv.isDraft ? `<div style="width:150px;height:150px;border:1.5px dashed #aaa;display:flex;align-items:center;justify-content:center;color:#999;font-size:12px">يظهر رمز QR<br>بعد الإصدار</div>` : invoiceQrSvg(invoiceQrFor(inv));
   const cell = (v, extra) => `<td style="padding:8px 10px;border:1px solid #cfcfcf;${extra || ""}">${v}</td>`;
   const head = (v, extra) => `<th style="padding:8px 10px;border:1px solid #cfcfcf;background:#f1f1f1;font-weight:800;${extra || ""}">${v}</th>`;
   const party = (label, name, vat, addr) => `
@@ -117,7 +158,9 @@ function invoiceHtml(inv) {
     </div>`;
   const desc = inv.description || (inv.projectName ? "أعمال مشروع " + inv.projectName : "أعمال مقاولات");
   return `
-    <div class="invoice-sheet" style="font-family:inherit;color:#111;direction:rtl">
+    <div class="invoice-sheet" style="font-family:inherit;color:#111;direction:rtl;position:relative">
+      ${inv.isDraft ? `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:2"><div style="transform:rotate(-28deg);font-size:110px;font-weight:900;color:rgba(200,30,30,.13);border:10px solid rgba(200,30,30,.13);padding:0 40px;border-radius:24px">مسودة</div></div>
+      <div style="border:1.5px solid #c62828;color:#c62828;border-radius:8px;padding:6px 12px;font-weight:800;font-size:13px;margin-bottom:8px;text-align:center">مسودة — ليست فاتورة ضريبية صادرة، ولا يُعتدّ بها حتى إصدارها</div>` : ""}
       ${companyHeaderHtml()}
       <div style="display:flex;justify-content:space-between;align-items:flex-end;margin:14px 0 10px">
         <div>
@@ -125,7 +168,7 @@ function invoiceHtml(inv) {
           <div style="font-size:13px;color:#555;letter-spacing:.4px" dir="ltr">${titleEn}</div>
         </div>
         <div style="text-align:left;line-height:1.9;font-size:14px">
-          <div><strong>رقم الفاتورة:</strong> <span dir="ltr">${escHtml(inv.invoiceNumber || "")}</span></div>
+          <div><strong>رقم الفاتورة:</strong> <span dir="ltr">${inv.isDraft ? "— (يُحدَّد عند الإصدار)" : escHtml(inv.invoiceNumber || "")}</span></div>
           <div><strong>تاريخ الإصدار:</strong> ${fmtDate(inv.date)}${timeTxt ? " — " + timeTxt : ""}</div>
           <div><strong>تاريخ التوريد:</strong> ${fmtDate(inv.date)}</div>
         </div>
@@ -186,7 +229,7 @@ function openInvoiceIssueModal(opts) {
   const company = getCompanyProfile();
   const sellerOk = isValidVatNumber(company.taxNumber);
   const html = `
-    <div class="modal-head"><h3>إصدار فاتورة ضريبية</h3><button class="modal-close" id="mClose">×</button></div>
+    <div class="modal-head"><h3>${opts.draftId ? "مسودة فاتورة — تعديل / إصدار" : "إصدار فاتورة ضريبية"}</h3><button class="modal-close" id="mClose">×</button></div>
     ${sellerOk ? "" : `<div class="hint" style="color:var(--danger);font-weight:700;margin-bottom:10px">الرقم الضريبي للمؤسسة غير مُدخَل أو غير صحيح (15 رقماً يبدأ وينتهي بـ 3). أدخله من الإعدادات ← بيانات المؤسسة قبل إصدار الفاتورة.</div>`}
     <div class="grid cols-2">
       <div class="field"><label>المشروع (اختياري)</label>
@@ -220,7 +263,7 @@ function openInvoiceIssueModal(opts) {
       <div class="field"><label>ملاحظات (اختياري)</label><input id="iv_notes"></div>
     </div>
     <div class="quote-vat-box" id="iv_preview" style="margin-bottom:12px"></div>
-    <div class="flex gap wrap"><button class="btn primary" id="iv_save">إصدار الفاتورة</button><button class="btn" id="iv_preview_btn">${svgIcon("file-text")} معاينة الفاتورة قبل الإصدار</button><button class="btn" id="iv_cancel">إلغاء</button></div>
+    <div class="flex gap wrap"><button class="btn primary" id="iv_save">إصدار الفاتورة</button><button class="btn" id="iv_draft">${svgIcon("save")} حفظ كمسودة</button><button class="btn" id="iv_preview_btn">${svgIcon("file-text")} معاينة الفاتورة قبل الإصدار</button>${opts.draftId ? `<button class="btn danger" id="iv_draftDel">${ICON_DELETE} حذف المسودة</button>` : ""}<button class="btn" id="iv_cancel">إلغاء</button></div>
   `;
   const ov = openModalShell(html, true);
   const $ = (s) => ov.querySelector(s);
@@ -308,7 +351,57 @@ function openInvoiceIssueModal(opts) {
     const rec = invoiceClientRecord($("#iv_client").value.trim());
     if (rec) { $("#iv_vat").value = rec.taxNumber || ""; $("#iv_addr").value = clientAddressText(rec); }
   };
-  applyProject(!!opts.projectId);
+  const draft = opts.draftId ? getInvoiceDrafts().find(x => x.id === opts.draftId) : null;
+  if (draft) {
+    $("#iv_project").value = draft.projectId || "";
+    applyProject(false);
+    $("#iv_client").value = draft.client || "";
+    $("#iv_vat").value = draft.vat || "";
+    $("#iv_addr").value = draft.addr || "";
+    const sc = ov.querySelector(`input[name="iv_scope"][value="${draft.scope === "full" ? "full" : "partial"}"]`);
+    if (sc) sc.checked = true;
+    $("#iv_mode").value = draft.mode === "incl" ? "incl" : "excl";
+    $("#iv_amount").value = draft.amount || "";
+    $("#iv_pct").value = draft.pct || "";
+    $("#iv_desc").value = draft.desc || ""; descTouched = !!draft.desc;
+    $("#iv_date").value = draft.date || todayISO();
+    $("#iv_notes").value = draft.notes || "";
+    refreshPreview();
+  } else applyProject(!!opts.projectId);
+
+  // حفظ النموذج كمسودة (بدون رقم فاتورة ولا قيد محاسبي)
+  const saveDraft = () => {
+    const client = $("#iv_client").value.trim();
+    const amount = Number($("#iv_amount").value) || 0;
+    if (!client && !amount) { toast("أدخل اسم العميل أو المبلغ على الأقل لحفظ المسودة"); return; }
+    const p = currentProject();
+    const drafts = getInvoiceDrafts();
+    const d = draft ? drafts.find(x => x.id === draft.id) : null;
+    const data = {
+      projectId: p ? p.id : "", projectName: p ? p.name : "", client, vat: $("#iv_vat").value.trim(), addr: $("#iv_addr").value.trim(),
+      scope: scope(), mode: $("#iv_mode").value, amount, pct: $("#iv_pct").value, desc: $("#iv_desc").value.trim(),
+      date: $("#iv_date").value || todayISO(), notes: $("#iv_notes").value.trim(),
+      savedAt: new Date().toISOString(), savedBy: (getCurrentUser() || {}).name || "",
+    };
+    let saved;
+    if (d) { Object.assign(d, data); saved = d; }
+    else { saved = Object.assign({ id: uid("invd"), createdAt: data.savedAt }, data); drafts.push(saved); }
+    dbSet("invoiceDrafts", drafts);
+    logActivity(`تم حفظ مسودة فاتورة للعميل "${client || "-"}" بقيمة ${fmtMoney(draftAmounts(data).total)}`);
+    toast("تم حفظ المسودة — تجدها في صفحة الفواتير");
+    closeModal();
+    if (opts.onSaved) opts.onSaved(null);
+    openInvoiceDraftView(saved.id, opts.onSaved);
+  };
+  $("#iv_draft").onclick = saveDraft;
+  const delBtn = $("#iv_draftDel");
+  if (delBtn) delBtn.onclick = () => {
+    if (!confirm("حذف هذه المسودة؟")) return;
+    dbSet("invoiceDrafts", getInvoiceDrafts().filter(x => x.id !== opts.draftId));
+    toast("تم حذف المسودة");
+    closeModal();
+    if (opts.onSaved) opts.onSaved(null);
+  };
 
   // يبني الفاتورة من النموذج (أو null مع رسالة إن كانت البيانات ناقصة)
   const buildEntry = () => {
@@ -351,6 +444,7 @@ function openInvoiceIssueModal(opts) {
     const entries = dbGet("accProjects", []);
     entries.push(entry);
     dbSet("accProjects", entries);
+    if (opts.draftId) dbSet("invoiceDrafts", getInvoiceDrafts().filter(x => x.id !== opts.draftId));
     logActivity(`تم إصدار فاتورة ضريبية "${entry.invoiceNumber}" للعميل "${entry.client}" بقيمة ${fmtMoney(a.total)}`);
     toast("تم إصدار الفاتورة الضريبية");
     closeModal();
@@ -427,6 +521,37 @@ function invoicesTableHtml() {
     </table></div>`;
 }
 
+function invoiceDraftsHtml() {
+  const list = getInvoiceDrafts().filter(d => !INV_PROJECT_FILTER || d.projectId === INV_PROJECT_FILTER)
+    .sort((a, b) => String(b.savedAt || "").localeCompare(String(a.savedAt || "")));
+  if (!list.length) return "";
+  const canAdd = hasPermission((getCurrentUser() || {}).role, "invoices_add");
+  return `
+    <div class="card">
+      <h3 class="mt-0">${svgIcon("save", 18)} مسودات الفواتير (${list.length})</h3>
+      <div class="hint" style="margin-bottom:8px">مسودات محفوظة بدون رقم فاتورة ولا تدخل في المحاسبة — اطبعها متى احتجت، أو أكملها وأصدرها.</div>
+      <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>العميل</th><th>المشروع</th><th>الوصف</th><th>الإجمالي شامل الضريبة</th><th>آخر حفظ</th><th></th></tr></thead>
+        <tbody>${list.map(d => {
+          const a = draftAmounts(d);
+          const p = d.projectId ? dbGet("projects", []).find(x => x.id === d.projectId) : null;
+          return `<tr>
+            <td><strong>${escHtml(d.client || "-")}</strong> <span class="badge orange" style="font-size:10.5px">مسودة</span></td>
+            <td>${escHtml(p ? p.name : (d.projectName || "-"))}</td>
+            <td class="text-muted">${escHtml(d.desc || "-")}</td>
+            <td><strong>${fmtMoney(a.total)}</strong></td>
+            <td class="text-muted">${d.savedAt ? fmtDate(d.savedAt.slice(0, 10)) : "-"}${d.savedBy ? " — " + escHtml(d.savedBy) : ""}</td>
+            <td style="white-space:nowrap">
+              <button class="btn-icon" data-draftview="${d.id}" title="عرض / طباعة">${svgIcon("printer")}</button>
+              ${canAdd ? `<button class="btn-icon" data-draftedit="${d.id}" title="تعديل / إصدار">${ICON_EDIT}</button>
+              <button class="btn-icon danger" data-draftdel="${d.id}" title="حذف">${ICON_DELETE}</button>` : ""}
+            </td>
+          </tr>`;
+        }).join("")}</tbody>
+      </table></div>
+    </div>`;
+}
+
 function renderInvoices(el) {
   const canAdd = hasPermission((getCurrentUser() || {}).role, "invoices_add");
   const projects = dbGet("projects", []);
@@ -435,6 +560,7 @@ function renderInvoices(el) {
       <div><h2>الفواتير</h2><p>الفواتير الضريبية الصادرة للعملاء — بدفعة أو بكامل المبلغ — وعليها رمز QR وفق متطلبات هيئة الزكاة والضريبة والجمارك</p></div>
       ${canAdd ? `<button class="btn primary" id="newInvoiceBtn">+ إصدار فاتورة ضريبية</button>` : ""}
     </div>
+    <div id="invDraftsWrap">${invoiceDraftsHtml()}</div>
     <div class="card">
       <div class="flex gap wrap" style="margin-bottom:12px">
         <input id="invSearch" placeholder="بحث برقم الفاتورة أو العميل أو الوصف..." value="${escHtml(INV_SEARCH)}" style="flex:1;min-width:200px;padding:9px 12px;border:1px solid var(--border);border-radius:8px">
@@ -445,10 +571,22 @@ function renderInvoices(el) {
       <div id="invTableWrap">${invoicesTableHtml()}</div>
     </div>`;
   const bindRows = () => el.querySelectorAll("[data-invview]").forEach(b => b.onclick = () => openInvoiceView(b.dataset.invview));
-  const refresh = () => { el.querySelector("#invTableWrap").innerHTML = invoicesTableHtml(); bindRows(); };
+  const rerender = () => renderInvoices(el);
+  const bindDrafts = () => {
+    el.querySelectorAll("[data-draftview]").forEach(b => b.onclick = () => openInvoiceDraftView(b.dataset.draftview, rerender));
+    el.querySelectorAll("[data-draftedit]").forEach(b => b.onclick = () => openInvoiceIssueModal({ draftId: b.dataset.draftedit, onSaved: rerender }));
+    el.querySelectorAll("[data-draftdel]").forEach(b => b.onclick = () => {
+      if (!confirm("حذف هذه المسودة؟")) return;
+      dbSet("invoiceDrafts", getInvoiceDrafts().filter(x => x.id !== b.dataset.draftdel));
+      toast("تم حذف المسودة");
+      rerender();
+    });
+  };
+  const refresh = () => { el.querySelector("#invTableWrap").innerHTML = invoicesTableHtml(); el.querySelector("#invDraftsWrap").innerHTML = invoiceDraftsHtml(); bindRows(); bindDrafts(); };
   el.querySelector("#invSearch").oninput = (e) => { INV_SEARCH = e.target.value; refresh(); };
   el.querySelector("#invProject").onchange = (e) => { INV_PROJECT_FILTER = e.target.value; refresh(); };
   const nb = el.querySelector("#newInvoiceBtn");
   if (nb) nb.onclick = () => openInvoiceIssueModal({ projectId: INV_PROJECT_FILTER || "", onSaved: () => renderInvoices(el) });
   bindRows();
+  bindDrafts();
 }
