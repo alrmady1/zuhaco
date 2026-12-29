@@ -189,7 +189,6 @@ function invoiceHtml(inv) {
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-top:14px">
         <div style="width:150px;text-align:center;font-size:11px;color:#444">
           <div style="width:150px;height:150px">${qrSvg}</div>
-          <div>امسح الرمز للتحقق من الفاتورة</div>
         </div>
         <div style="flex:1;max-width:380px">
           <table style="width:100%;border-collapse:collapse;font-size:14px">
