@@ -49,7 +49,7 @@ function accNetExpenses(list, onlyType) {
 }
 function accReturnsTotal(list) { return list.filter(accIsReturn).reduce((s, e) => s + Number(e.amount || 0), 0); }
 const ACC_TYPE_BADGE = {
-  "إيراد مشروع": "green", "فاتورة ضريبية": "green",
+  "إيراد مشروع": "green", "فاتورة ضريبية": "gray",
   "دفعة مشتريات": "blue", "دفعة مقاول باطن": "orange", "مصروف مواد": "orange", "مصروف عمال": "orange", "مصروف نثرية": "gray",
   "مرتجع": "green",
 };
@@ -124,11 +124,12 @@ function renderAccProjects(el) {
   });
 
   const EXPENSE_TYPES = ACC_EXPENSE_TYPES;
-  const revenue = entries.filter(e => e.type === "إيراد مشروع" || e.type === "فاتورة ضريبية").reduce((s, e) => s + Number(e.amount || 0), 0);
+  const revenue = entries.filter(e => e.type === "إيراد مشروع").reduce((s, e) => s + Number(e.amount || 0), 0); // الفاتورة الضريبية مستند فقط — الإيراد هو المبالغ المحصّلة
   const expenses = accNetExpenses(entries);
   const returnsTotal = accReturnsTotal(entries);
   const net = revenue - expenses;
   const recVat = accRecoverableVat(entries);
+  const invoicedTotal = entries.filter(e => e.type === "فاتورة ضريبية").reduce((s, e) => s + Number(e.amount || 0), 0);
   const expenseByType = {};
   EXPENSE_TYPES.forEach(t => expenseByType[t] = accNetExpenses(entries, t));
   const totalValue = projectTotalValue(project);
@@ -143,7 +144,7 @@ function renderAccProjects(el) {
     </div>
 
     <div class="grid cols-4" style="margin-bottom:18px">
-      <div class="stat-card"><div class="label">إجمالي الإيرادات</div><div class="value success">${fmtMoney(revenue)}</div></div>
+      <div class="stat-card"><div class="label">إجمالي الإيرادات (المحصّل)</div><div class="value success">${fmtMoney(revenue)}</div>${invoicedTotal ? `<div class="text-muted" style="font-size:11.5px;margin-top:4px">الفواتير الصادرة: ${fmtMoney(invoicedTotal)} — مستندات لا تُحسب كإيراد</div>` : ""}</div>
       <div class="stat-card"><div class="label">صافي المصاريف${returnsTotal ? " (بعد خصم المرتجعات)" : ""}</div><div class="value danger">${fmtMoney(expenses)}</div>${returnsTotal ? `<div class="text-muted" style="font-size:11.5px;margin-top:4px">المرتجعات: −${fmtMoney(returnsTotal)}</div>` : ""}</div>
       <div class="stat-card"><div class="label">صافي الربح</div><div class="value ${net >= 0 ? "success" : "danger"}">${fmtMoney(net)}</div></div>
       <div class="stat-card" title="ضريبة القيمة المضافة المدفوعة على المشتريات والمصاريف التي عليها فاتورة ضريبية — تُخصم من ضريبة المبيعات في الإقرار الضريبي"><div class="label">الضريبة المستردة من المشتريات</div><div class="value" style="color:var(--primary)">${fmtMoney(recVat.vat)}</div><div class="text-muted" style="font-size:11.5px;margin-top:4px">${recVat.count ? `من ${recVat.count} حركة خاضعة للضريبة بقيمة ${fmtMoney(recVat.base)} قبل الضريبة` : "لا توجد مشتريات عليها ضريبة"}</div></div>
@@ -182,11 +183,12 @@ function renderAccProjects(el) {
             ${entries.map(e => `
               <tr data-rowid="${e.id}">
                 <td><span class="badge ${ACC_TYPE_BADGE[e.type] || "gray"}">${e.type}</span></td>
-                <td>${accIsReturn(e) ? `<strong class="success">−${fmtMoney(e.amount)}</strong>` : `<strong>${fmtMoney(e.amount)}</strong>`}</td>
+                <td>${accIsReturn(e) ? `<strong class="success">−${fmtMoney(e.amount)}</strong>` : e.type === "فاتورة ضريبية" ? `<span class="text-muted" style="text-decoration:none">${fmtMoney(e.amount)}</span>` : `<strong>${fmtMoney(e.amount)}</strong>`}</td>
                 <td>${e.vatApplicable ? `<span class="badge blue">خاضع (${fmtMoney(e.vatAmount || Number(e.amount) * VAT_RATE)})</span>` : `<span class="badge gray">غير خاضع</span>`}</td>
                 <td>${fmtDate(e.date)}</td>
                 <td class="text-muted">
                   ${e.note || (e.invoiceNumber ? "فاتورة رقم " + e.invoiceNumber : "-")}
+                  ${e.type === "فاتورة ضريبية" ? `<br><span style="font-size:11px">مستند فاتورة فقط — لا يُحسب كإيراد (الإيراد هو الدفعات المحصّلة)</span>` : ""}
                   ${e.contractorName ? `<br><span style="font-size:11px">مقاول الباطن: ${e.contractorName}</span>` : ""}
                   ${e.vendorName ? `<br><span style="font-size:11px">التاجر: ${e.vendorName}${e.invoiceRefNumber ? " — فاتورة رقم " + e.invoiceRefNumber : ""}</span>` : ""}
                   ${accIsReturn(e) ? `<br><span style="font-size:11px">يُخصم من: ${accReturnTarget(e)}${e.returnRefNumber ? " — مرجع " + e.returnRefNumber : ""}</span>` : ""}
@@ -290,7 +292,7 @@ function printAccProjectsLog(project, from, to, types) {
     .filter(e => !to || (e.date || "") <= to)
     .slice().sort((a, b) => (a.date || "").localeCompare(b.date || ""));
 
-  const revenue = list.filter(e => e.type === "إيراد مشروع" || e.type === "فاتورة ضريبية").reduce((s, e) => s + Number(e.amount || 0), 0);
+  const revenue = list.filter(e => e.type === "إيراد مشروع").reduce((s, e) => s + Number(e.amount || 0), 0); // الفاتورة الضريبية مستند فقط — الإيراد هو المبالغ المحصّلة
   const expenses = accNetExpenses(list);
   const net = revenue - expenses;
 
@@ -659,7 +661,7 @@ function renderAccGeneralProjectsTab(el) {
 
   function statsFor(projectId) {
     const list = entries.filter(e => e.projectId === projectId);
-    const revenue = list.filter(e => e.type === "إيراد مشروع" || e.type === "فاتورة ضريبية").reduce((s, e) => s + Number(e.amount || 0), 0);
+    const revenue = list.filter(e => e.type === "إيراد مشروع").reduce((s, e) => s + Number(e.amount || 0), 0); // الفاتورة الضريبية مستند فقط — الإيراد هو المبالغ المحصّلة
     const expenses = accNetExpenses(list);
     return { revenue, expenses, net: revenue - expenses };
   }
