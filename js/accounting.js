@@ -38,6 +38,17 @@ function accRecoverableVat(entries) {
   });
   return { vat: round2(vat), base: round2(base), count };
 }
+/* ربحية المشروع بعد الضريبة:
+   الربح قبل الضريبة = المحصّل − صافي المصاريف
+   صافي الربح = الربح قبل الضريبة − ضريبة المبيعات (ضريبة الفواتير الصادرة، تُدفع للهيئة) + الضريبة المستردة من المشتريات */
+function accProjectProfit(entries) {
+  const revenue = entries.filter(e => e.type === "إيراد مشروع").reduce((s, e) => s + Number(e.amount || 0), 0);
+  const expenses = accNetExpenses(entries);
+  const outputVat = round2(entries.filter(e => e.type === "فاتورة ضريبية").reduce((s, e) => s + (Number(e.vatAmount) || 0), 0));
+  const inputVat = accRecoverableVat(entries).vat;
+  const gross = round2(revenue - expenses);
+  return { revenue, expenses, gross, outputVat, inputVat, net: round2(gross - outputVat + inputVat) };
+}
 /* صافي المصاريف = مجموع حركات المصاريف − مجموع المرتجعات (اختيارياً لبند واحد فقط) */
 function accNetExpenses(list, onlyType) {
   return list.reduce((s, e) => {
@@ -127,7 +138,8 @@ function renderAccProjects(el) {
   const revenue = entries.filter(e => e.type === "إيراد مشروع").reduce((s, e) => s + Number(e.amount || 0), 0); // الفاتورة الضريبية مستند فقط — الإيراد هو المبالغ المحصّلة
   const expenses = accNetExpenses(entries);
   const returnsTotal = accReturnsTotal(entries);
-  const net = revenue - expenses;
+  const profit = accProjectProfit(entries);
+  const net = profit.net;
   const recVat = accRecoverableVat(entries);
   const invoicedTotal = entries.filter(e => e.type === "فاتورة ضريبية").reduce((s, e) => s + Number(e.amount || 0), 0);
   const expenseByType = {};
@@ -146,8 +158,13 @@ function renderAccProjects(el) {
     <div class="grid cols-4" style="margin-bottom:18px">
       <div class="stat-card"><div class="label">إجمالي الإيرادات (المحصّل)</div><div class="value success">${fmtMoney(revenue)}</div>${invoicedTotal ? `<div class="text-muted" style="font-size:11.5px;margin-top:4px">الفواتير الصادرة: ${fmtMoney(invoicedTotal)} — مستندات لا تُحسب كإيراد</div>` : ""}</div>
       <div class="stat-card"><div class="label">صافي المصاريف${returnsTotal ? " (بعد خصم المرتجعات)" : ""}</div><div class="value danger">${fmtMoney(expenses)}</div>${returnsTotal ? `<div class="text-muted" style="font-size:11.5px;margin-top:4px">المرتجعات: −${fmtMoney(returnsTotal)}</div>` : ""}</div>
-      <div class="stat-card"><div class="label">صافي الربح</div><div class="value ${net >= 0 ? "success" : "danger"}">${fmtMoney(net)}</div></div>
-      <div class="stat-card" title="ضريبة القيمة المضافة المدفوعة على المشتريات والمصاريف التي عليها فاتورة ضريبية — تُخصم من ضريبة المبيعات في الإقرار الضريبي"><div class="label">الضريبة المستردة من المشتريات</div><div class="value" style="color:var(--primary)">${fmtMoney(recVat.vat)}</div><div class="text-muted" style="font-size:11.5px;margin-top:4px">${recVat.count ? `من ${recVat.count} حركة خاضعة للضريبة بقيمة ${fmtMoney(recVat.base)} قبل الضريبة` : "لا توجد مشتريات عليها ضريبة"}</div></div>
+      <div class="stat-card"><div class="label">الربح قبل الضريبة</div><div class="value ${profit.gross >= 0 ? "success" : "danger"}">${fmtMoney(profit.gross)}</div><div class="text-muted" style="font-size:11.5px;margin-top:4px">المحصّل − المصاريف</div></div>
+      <div class="stat-card" title="ضريبة القيمة المضافة على الفواتير الصادرة لهذا المشروع — تُدفع للهيئة"><div class="label">ضريبة المبيعات (الفواتير)</div><div class="value danger">−${fmtMoney(profit.outputVat)}</div><div class="text-muted" style="font-size:11.5px;margin-top:4px">${profit.outputVat ? "ضريبة الفواتير الصادرة — مستحقة للهيئة" : "لا توجد فواتير صادرة"}</div></div>
+    </div>
+
+    <div class="grid cols-2" style="margin-bottom:18px">
+      <div class="stat-card" title="ضريبة القيمة المضافة المدفوعة على المشتريات والمصاريف التي عليها فاتورة ضريبية — تُخصم من ضريبة المبيعات في الإقرار الضريبي"><div class="label">الضريبة المستردة من المشتريات</div><div class="value" style="color:var(--primary)">+${fmtMoney(recVat.vat)}</div><div class="text-muted" style="font-size:11.5px;margin-top:4px">${recVat.count ? `من ${recVat.count} حركة خاضعة للضريبة بقيمة ${fmtMoney(recVat.base)} قبل الضريبة` : "لا توجد مشتريات عليها ضريبة"}</div></div>
+      <div class="stat-card net-profit-card"><div class="label">صافي الربح</div><div class="value ${net >= 0 ? "success" : "danger"}">${fmtMoney(net)}</div><div class="text-muted" style="font-size:11.5px;margin-top:4px">${fmtMoney(profit.gross)} − ${fmtMoney(profit.outputVat)} ضريبة المبيعات + ${fmtMoney(recVat.vat)} المستردة</div></div>
     </div>
 
     <div class="grid cols-2" style="margin-bottom:18px">
@@ -294,7 +311,8 @@ function printAccProjectsLog(project, from, to, types) {
 
   const revenue = list.filter(e => e.type === "إيراد مشروع").reduce((s, e) => s + Number(e.amount || 0), 0); // الفاتورة الضريبية مستند فقط — الإيراد هو المبالغ المحصّلة
   const expenses = accNetExpenses(list);
-  const net = revenue - expenses;
+  const profitP = accProjectProfit(list);
+  const net = profitP.net;
 
   const rangeLabel = from && to ? `من ${fmtDate(from)} إلى ${fmtDate(to)}` : from ? `من ${fmtDate(from)}` : to ? `حتى ${fmtDate(to)}` : "كل الفترات";
   const typesLabel = allSelected ? "جميع الأنواع" : types.join("، ");
@@ -325,8 +343,12 @@ function printAccProjectsLog(project, from, to, types) {
       <div class="grid cols-4" style="margin-top:14px">
         <div class="stat-card"><div class="label">إجمالي الإيرادات</div><div class="value success">${fmtMoney(revenue)}</div></div>
         <div class="stat-card"><div class="label">صافي المصاريف (بعد المرتجعات)</div><div class="value danger">${fmtMoney(expenses)}</div></div>
-        <div class="stat-card"><div class="label">الصافي</div><div class="value ${net >= 0 ? "success" : "danger"}">${fmtMoney(net)}</div></div>
-        <div class="stat-card"><div class="label">الضريبة المستردة من المشتريات</div><div class="value">${fmtMoney(accRecoverableVat(list).vat)}</div></div>
+        <div class="stat-card"><div class="label">الربح قبل الضريبة</div><div class="value ${profitP.gross >= 0 ? "success" : "danger"}">${fmtMoney(profitP.gross)}</div></div>
+        <div class="stat-card"><div class="label">ضريبة المبيعات (الفواتير)</div><div class="value danger">−${fmtMoney(profitP.outputVat)}</div></div>
+      </div>
+      <div class="grid cols-2" style="margin-top:10px">
+        <div class="stat-card"><div class="label">الضريبة المستردة من المشتريات</div><div class="value">+${fmtMoney(profitP.inputVat)}</div></div>
+        <div class="stat-card"><div class="label">صافي الربح</div><div class="value ${net >= 0 ? "success" : "danger"}">${fmtMoney(net)}</div></div>
       </div>
       ` : `<div class="empty-state"><div class="ic">${svgIcon("dollar", 40)}</div>لا توجد حركات ضمن الفترة/الأنواع المحددة</div>`}
     </div>
@@ -661,29 +683,29 @@ function renderAccGeneralProjectsTab(el) {
 
   function statsFor(projectId) {
     const list = entries.filter(e => e.projectId === projectId);
-    const revenue = list.filter(e => e.type === "إيراد مشروع").reduce((s, e) => s + Number(e.amount || 0), 0); // الفاتورة الضريبية مستند فقط — الإيراد هو المبالغ المحصّلة
-    const expenses = accNetExpenses(list);
-    return { revenue, expenses, net: revenue - expenses };
+    const pr = accProjectProfit(list);
+    return { revenue: pr.revenue, expenses: pr.expenses, vat: round2(pr.inputVat - pr.outputVat), net: pr.net };
   }
 
   function tableFor(list, emptyMsg) {
     if (!list.length) return `<div class="empty-state"><div class="ic">${svgIcon("folder", 40)}</div>${emptyMsg}</div>`;
-    let totalRev = 0, totalExp = 0;
+    let totalRev = 0, totalExp = 0, totalVat = 0, totalNet = 0;
     const rows = list.map(p => {
-      const s = statsFor(p.id); totalRev += s.revenue; totalExp += s.expenses;
+      const s = statsFor(p.id); totalRev += s.revenue; totalExp += s.expenses; totalVat += s.vat; totalNet += s.net;
       return `<tr>
         <td>${p.name}</td>
         <td>${statusBadge2(p.status)}</td>
         <td class="text-muted">${p.client || "-"}</td>
         <td><strong class="success">${fmtMoney(s.revenue)}</strong></td>
         <td><strong class="danger">${fmtMoney(s.expenses)}</strong></td>
+        <td class="${s.vat < 0 ? "danger" : ""}">${s.vat ? (s.vat < 0 ? "−" : "+") + fmtMoney(Math.abs(s.vat)) : "-"}</td>
         <td><strong class="${s.net >= 0 ? "success" : "danger"}">${fmtMoney(s.net)}</strong></td>
       </tr>`;
     }).join("");
     return `<div class="table-wrap"><table class="data-table">
-      <thead><tr><th>المشروع</th><th>الحالة</th><th>العميل</th><th>الإيرادات</th><th>المصاريف</th><th>صافي الربح</th></tr></thead>
+      <thead><tr><th>المشروع</th><th>الحالة</th><th>العميل</th><th>الإيرادات</th><th>المصاريف</th><th title="الضريبة المستردة من المشتريات − ضريبة الفواتير الصادرة">صافي الضريبة</th><th>صافي الربح</th></tr></thead>
       <tbody>${rows}
-      <tr style="font-weight:800"><td colspan="3">الإجمالي</td><td class="success">${fmtMoney(totalRev)}</td><td class="danger">${fmtMoney(totalExp)}</td><td class="${totalRev - totalExp >= 0 ? "success" : "danger"}">${fmtMoney(totalRev - totalExp)}</td></tr>
+      <tr style="font-weight:800"><td colspan="3">الإجمالي</td><td class="success">${fmtMoney(totalRev)}</td><td class="danger">${fmtMoney(totalExp)}</td><td>${totalVat ? (totalVat < 0 ? "−" : "+") + fmtMoney(Math.abs(totalVat)) : "-"}</td><td class="${totalNet >= 0 ? "success" : "danger"}">${fmtMoney(totalNet)}</td></tr>
       </tbody></table></div>`;
   }
 

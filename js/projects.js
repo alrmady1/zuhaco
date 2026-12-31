@@ -943,7 +943,7 @@ function renderProjectDetail(el) {
           <div class="text-muted" style="font-size:11px;margin-top:4px">${paymentsProgress ? `(${paymentsProgress.remainingCount} من ${paymentsProgress.totalPayments} دفعات متبقية)` : "لا يوجد عقد مرتبط لحساب الدفعات"}</div>
         </div>
         <div class="stat-card"><div class="label">إجمالي المصاريف</div><div class="value danger">${fmtMoney(expenses)}</div></div>
-        <div class="stat-card"><div class="label">صافي الربح</div><div class="value ${revenue - expenses >= 0 ? "success" : "danger"}">${fmtMoney(revenue - expenses)}</div></div>
+        ${(() => { const pr = accProjectProfit(accEntries); return `<div class="stat-card"><div class="label">صافي الربح (بعد الضريبة)</div><div class="value ${pr.net >= 0 ? "success" : "danger"}">${fmtMoney(pr.net)}</div>${pr.outputVat || pr.inputVat ? `<div class="text-muted" style="font-size:11px;margin-top:4px">قبل الضريبة ${fmtMoney(pr.gross)} − ضريبة المبيعات ${fmtMoney(pr.outputVat)} + المستردة ${fmtMoney(pr.inputVat)}</div>` : ""}</div>`; })()}
       </div>
     </div>
 
