@@ -25,6 +25,19 @@ const ACC_EXPENSE_TYPES = ["دفعة مشتريات", "دفعة مقاول با�
 /* المرتجع: مبلغ يعود للشركة من مورد/بند مصروف سابق — يُخصم من مصاريف المشروع (ومن البند الذي يتبعه) */
 function accIsReturn(e) { return !!e && e.type === ACC_RETURN_TYPE; }
 function accReturnTarget(e) { return ACC_EXPENSE_TYPES.includes(e.returnFromType) ? e.returnFromType : "دفعة مشتريات"; }
+/* ضريبة المدخلات القابلة للاسترداد: ضريبة المشتريات والمصاريف الخاضعة (بفاتورة ضريبية) − ضريبة المرتجعات */
+function accRecoverableVat(entries) {
+  let vat = 0, base = 0, count = 0;
+  entries.forEach(e => {
+    if (!e.vatApplicable) return;
+    const sign = ACC_EXPENSE_TYPES.includes(e.type) ? 1 : accIsReturn(e) ? -1 : 0;
+    if (!sign) return;
+    const v = Number(e.vatAmount) || round2((Number(e.amount) || 0) * VAT_RATE);
+    vat += sign * v; base += sign * (Number(e.amount) || 0);
+    if (sign > 0) count++;
+  });
+  return { vat: round2(vat), base: round2(base), count };
+}
 /* صافي المصاريف = مجموع حركات المصاريف − مجموع المرتجعات (اختيارياً لبند واحد فقط) */
 function accNetExpenses(list, onlyType) {
   return list.reduce((s, e) => {
@@ -115,6 +128,7 @@ function renderAccProjects(el) {
   const expenses = accNetExpenses(entries);
   const returnsTotal = accReturnsTotal(entries);
   const net = revenue - expenses;
+  const recVat = accRecoverableVat(entries);
   const expenseByType = {};
   EXPENSE_TYPES.forEach(t => expenseByType[t] = accNetExpenses(entries, t));
   const totalValue = projectTotalValue(project);
@@ -128,10 +142,11 @@ function renderAccProjects(el) {
       </select>
     </div>
 
-    <div class="grid cols-3" style="margin-bottom:18px">
+    <div class="grid cols-4" style="margin-bottom:18px">
       <div class="stat-card"><div class="label">إجمالي الإيرادات</div><div class="value success">${fmtMoney(revenue)}</div></div>
       <div class="stat-card"><div class="label">صافي المصاريف${returnsTotal ? " (بعد خصم المرتجعات)" : ""}</div><div class="value danger">${fmtMoney(expenses)}</div>${returnsTotal ? `<div class="text-muted" style="font-size:11.5px;margin-top:4px">المرتجعات: −${fmtMoney(returnsTotal)}</div>` : ""}</div>
       <div class="stat-card"><div class="label">صافي الربح</div><div class="value ${net >= 0 ? "success" : "danger"}">${fmtMoney(net)}</div></div>
+      <div class="stat-card" title="ضريبة القيمة المضافة المدفوعة على المشتريات والمصاريف التي عليها فاتورة ضريبية — تُخصم من ضريبة المبيعات في الإقرار الضريبي"><div class="label">الضريبة المستردة من المشتريات</div><div class="value" style="color:var(--primary)">${fmtMoney(recVat.vat)}</div><div class="text-muted" style="font-size:11.5px;margin-top:4px">${recVat.count ? `من ${recVat.count} حركة خاضعة للضريبة بقيمة ${fmtMoney(recVat.base)} قبل الضريبة` : "لا توجد مشتريات عليها ضريبة"}</div></div>
     </div>
 
     <div class="grid cols-2" style="margin-bottom:18px">
@@ -305,10 +320,11 @@ function printAccProjectsLog(project, from, to, types) {
           </tbody>
         </table>
       </div>
-      <div class="grid cols-3" style="margin-top:14px">
+      <div class="grid cols-4" style="margin-top:14px">
         <div class="stat-card"><div class="label">إجمالي الإيرادات</div><div class="value success">${fmtMoney(revenue)}</div></div>
         <div class="stat-card"><div class="label">صافي المصاريف (بعد المرتجعات)</div><div class="value danger">${fmtMoney(expenses)}</div></div>
         <div class="stat-card"><div class="label">الصافي</div><div class="value ${net >= 0 ? "success" : "danger"}">${fmtMoney(net)}</div></div>
+        <div class="stat-card"><div class="label">الضريبة المستردة من المشتريات</div><div class="value">${fmtMoney(accRecoverableVat(list).vat)}</div></div>
       </div>
       ` : `<div class="empty-state"><div class="ic">${svgIcon("dollar", 40)}</div>لا توجد حركات ضمن الفترة/الأنواع المحددة</div>`}
     </div>
