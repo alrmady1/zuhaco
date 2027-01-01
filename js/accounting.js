@@ -734,6 +734,7 @@ function renderAccGeneralVatTab(el) {
   const purchaseEntries = [
     ...projEntries.filter(e => ACC_EXPENSE_TYPES.includes(e.type) || accIsReturn(e)),
     ...genEntries,
+    ...extInvoicesInQuarter(year, quarter).map(extInvoiceAsVatEntry),
   ].slice().sort((a, b) => (a.date > b.date ? 1 : -1));
   const vatSign = (e) => (accIsReturn(e) ? -1 : 1); // المرتجع يُنقص المشتريات وضريبة المدخلات
 
@@ -791,7 +792,7 @@ function renderAccGeneralVatTab(el) {
             ${purchaseEntries.map(e => `
               <tr>
                 <td>${fmtDate(e.date)}</td>
-                <td class="text-muted">${e.projectId ? projectNameOf(e) + " — " + e.type : e.category + (generalExpenseSubtitle(e) ? " — " + generalExpenseSubtitle(e) : "")}</td>
+                <td class="text-muted">${e.isExtInvoice ? escHtml(e.label) : e.projectId ? projectNameOf(e) + " — " + e.type : e.category + (generalExpenseSubtitle(e) ? " — " + generalExpenseSubtitle(e) : "")}</td>
                 <td>${accIsReturn(e) ? "−" : ""}${fmtMoney(e.amount)}</td>
                 <td>${accIsReturn(e) ? "−" : ""}${fmtMoney(e.vatAmount || 0)}</td>
                 <td><strong>${accIsReturn(e) ? "−" : ""}${fmtMoney(Number(e.amount) + Number(e.vatAmount || 0))}</strong></td>
@@ -2702,10 +2703,14 @@ function renderAccVat(el) {
   const outputSales = projEntries.filter(e => e.type === "إيراد مشروع" || e.type === "فاتورة ضريبية").reduce((s, e) => s + Number(e.amountBeforeTax ?? e.amount), 0);
   const outputVat = projEntries.filter(e => e.type === "إيراد مشروع" || e.type === "فاتورة ضريبية").reduce((s, e) => s + Number(e.vatAmount || 0), 0);
 
+  const extEntries = extInvoicesInQuarter(year, quarter);
+  const extVat = round2(extEntries.reduce((s, x) => s + (Number(x.vatAmount) || 0), 0));
   const inputPurchases = accNetExpenses(projEntries)
-    + genEntries.reduce((s, e) => s + Number(e.amount), 0);
+    + genEntries.reduce((s, e) => s + Number(e.amount), 0)
+    + extEntries.reduce((s, x) => s + (Number(x.amountBeforeTax) || 0), 0);
   const inputVat = projEntries.reduce((s, e) => s + (ACC_EXPENSE_TYPES.includes(e.type) ? 1 : accIsReturn(e) ? -1 : 0) * Number(e.vatAmount || 0), 0)
-    + genEntries.reduce((s, e) => s + Number(e.vatAmount || 0), 0);
+    + genEntries.reduce((s, e) => s + Number(e.vatAmount || 0), 0)
+    + extVat;
 
   const net = outputVat - inputVat;
 
@@ -2736,6 +2741,7 @@ function renderAccVat(el) {
         <h3>ضريبة المدخلات (المشتريات والمصاريف)</h3>
         <div class="kv-row"><span class="k">إجمالي المشتريات الخاضعة للضريبة</span><span class="v">${fmtMoney(inputPurchases)}</span></div>
         <div class="kv-row"><span class="k">ضريبة المدخلات (15%)</span><span class="v">${fmtMoney(inputVat)}</span></div>
+        ${extVat ? `<div class="kv-row"><span class="k">منها فواتير ضريبية خارجية (${extEntries.length})</span><span class="v"><a href="#/acc_ext_invoices" onclick="EXT_INV_YEAR=${year};EXT_INV_QUARTER=${quarter}">${fmtMoney(extVat)}</a></span></div>` : ""}
       </div>
     </div>
 

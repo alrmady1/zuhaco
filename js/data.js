@@ -437,6 +437,7 @@ const PERMISSION_GROUPS = [
     { key: "acc_documents", label: "تواريخ انتهاء الأوراق الرسمية", parent: "acc_general" },
     { key: "acc_holding", label: "الشركة القابضة (الحسابات والتواريخ المشتركة)", defaultRoles: ["مدير عام", "محاسب"] },
     { key: "acc_vat", label: "ضريبة القيمة المضافة" },
+    { key: "acc_ext_invoices", label: "فواتير ضريبية خارجية (ضريبة مدخلات غير تابعة لمشروع)", defaultRoles: ["مدير عام", "مدير النظام", "محاسب"] },
   ]},
   { group: "الإعدادات", perms: [
     { key: "settings", label: "الوصول لإعدادات النظام" },

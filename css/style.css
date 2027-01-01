@@ -989,3 +989,13 @@ table.data-table tr:hover td { background: #fafcff; }
 .nat-addr-head { font-weight: 800; font-size: 13.5px; margin-bottom: 10px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .modal .nat-addr-grid { grid-template-columns: 1fr 1fr; }
 @media (max-width: 520px) { .nat-addr-grid { grid-template-columns: 1fr !important; } }
+
+/* فواتير ضريبية خارجية: ملخص الأرباع */
+.ext-quarters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+.ext-q { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; cursor: pointer; transition: border-color .15s, background .15s; }
+.ext-q:hover { border-color: var(--primary); }
+.ext-q.on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 8%, transparent); }
+.ext-q .l { font-size: 12px; font-weight: 700; color: var(--text-muted, #666); }
+.ext-q .v { font-size: 17px; font-weight: 800; color: var(--primary); margin-top: 2px; }
+.ext-q .c { font-size: 11.5px; color: var(--text-muted, #666); }
+@media (max-width: 600px) { .ext-quarters { grid-template-columns: repeat(2, 1fr); } }

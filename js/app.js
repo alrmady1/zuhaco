@@ -21,6 +21,7 @@ const MENU = [
       { key: "acc_projects", label: "محاسبة المشاريع" },
       { key: "acc_general", label: "المحاسبة العامة" },
       { key: "acc_vat", label: "ضريبة القيمة المضافة" },
+      { key: "acc_ext_invoices", label: "فواتير ضريبية خارجية" },
     ],
   },
   { key: "contracts", label: "العقود", icon: svgIcon("file", 18) },
@@ -40,6 +41,7 @@ const PAGE_TITLES = {
   acc_projects: "محاسبة المشاريع",
   acc_general: "المحاسبة العامة",
   acc_vat: "ضريبة القيمة المضافة",
+  acc_ext_invoices: "فواتير ضريبية خارجية",
   contracts: "العقود",
   settings: "الإعدادات",
 };
@@ -502,6 +504,7 @@ function router() {
     acc_projects: renderAccProjects,
     acc_general: renderAccGeneral,
     acc_vat: renderAccVat,
+    acc_ext_invoices: renderExtInvoices,
     contracts: renderContracts,
     settings: renderSettings,
   };
